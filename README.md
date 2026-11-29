@@ -4,6 +4,96 @@ A local home-care dashboard for one person living at home: four room pictures, f
 pain detection with Qwen on the laptop's NPU, spoken alerts from a talking avatar, and a
 ChatGPT assistant that answers from the room-visit data and a private knowledge base.
 
-- [room_dashboard/](room_dashboard/README.md): the dashboard, and **how to start it**
+- [room_dashboard/](room_dashboard/README.md): the dashboard (more detail on using it)
 - [vlm/](vlm/README.md): the camera analysis and "help" detection scripts that feed it
 - [data/](data/): room visit data and the scripts that generate it
+
+## Run the app after the PC restarts
+
+Nothing starts by itself after a restart. Follow these steps in order, in **PowerShell**.
+
+### 0. Before you start
+
+- The **camera board (Uno Q)** is powered on and connected to your Wi-Fi at `192.168.1.219`.
+- **FastFlowLM** is installed (the `flm` command) with the `qwen3vl-flash:4b` model.
+- Your **OpenAI key** is in `C:\Users\qiaos\VLM\openai_key.txt` (used for ChatGPT answers).
+- `room_dashboard\knowledge.md` (personal details for the assistant) is on this PC. It is kept out of git.
+- Your speakers are on and not muted.
+
+### 1. Start the dashboard and the Qwen model server
+
+Open PowerShell and run:
+
+```powershell
+C:\Users\qiaos\claude\education_agent\room_dashboard\dashboard.ps1 start -Open
+```
+
+- This starts the dashboard web server and the Qwen model server on the NPU, then opens the page.
+- Loading Qwen takes up to about a minute. Wait for both lines:
+  - `OK dashboard started at http://127.0.0.1:8765/room_dashboard/`
+  - `OK model server started at http://127.0.0.1:52625 (qwen3vl-flash:4b on the NPU, ...)`
+- If PowerShell says "running scripts is disabled", run this instead:
+
+```powershell
+python C:\Users\qiaos\claude\education_agent\room_dashboard\dashboard.py start --open
+```
+
+### 2. Start the camera analysis (fall and pain detection)
+
+Open a **new** PowerShell window, run the command below, and **leave the window open**:
+
+```powershell
+cd C:\Users\qiaos\VLM; python human_detect_analyze.py
+```
+
+- It should print `Connected to http://192.168.1.219:7000, waiting for detections...`
+- Then one line every few seconds, for example `(3.2s) All Good | OK`.
+- It needs step 1's model server, so always start step 1 first.
+
+### 3. Start the "help" detection from the board
+
+Open **another new** PowerShell window, run the command below, and leave it open:
+
+```powershell
+cd C:\Users\qiaos\VLM; python help_detect_alert.py
+```
+
+- It should print `Connected to http://192.168.1.219:7000, waiting for 'help' keyword detections...`
+
+### 4. Open the dashboard and turn the voice on
+
+1. In Chrome, use the tab that step 1 opened, or go to **http://127.0.0.1:8765/room_dashboard/**.
+2. **Click anywhere on the page once.** Browsers keep a page silent until it has been clicked;
+   the yellow "🔇 Voice alerts are OFF" bar disappears when the voice is on.
+
+### 5. Check that everything works
+
+- The four room pictures show (Living Room, Kitchen, Bedroom, Office).
+- Under the Living Room picture, a live line like **"Qwen: All Good · 3.2 s · 08:36:36 PM"** updates every few seconds.
+- Type `test medicine alert` in the text box and press **Enter**: the medicine picture appears and the avatar speaks.
+  Type `go to main` and press **Enter** to return to the cameras.
+- To check the servers at any time:
+
+```powershell
+C:\Users\qiaos\claude\education_agent\room_dashboard\dashboard.ps1 status
+```
+
+### Stop everything
+
+1. Press **Ctrl+C** in the windows from steps 2 and 3.
+2. Then run:
+
+```powershell
+C:\Users\qiaos\claude\education_agent\room_dashboard\dashboard.ps1 stop
+```
+
+### If something goes wrong
+
+| Problem | What to do |
+|---|---|
+| "running scripts is disabled" | Use the `python ...\dashboard.py start --open` command from step 1 (and `stop` / `status` the same way) |
+| Step 2 or 3 can't connect to `192.168.1.219` | The board is off or not on Wi-Fi: turn it on, wait for it to join Wi-Fi, then run the step again |
+| The red banner shows but there's no voice | Click the page once (yellow bar); make sure the Chrome tab isn't muted |
+| No "Qwen:" line, or "no new result" | Step 2's window must be running; look in it for errors |
+| EverNest says it can't reach ChatGPT | Check the internet connection and `C:\Users\qiaos\VLM\openai_key.txt` |
+| Port 8765 is already in use | Start with another port: `dashboard.ps1 start -Port 8766 -Open` |
