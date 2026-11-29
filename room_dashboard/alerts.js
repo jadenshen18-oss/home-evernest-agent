@@ -1,0 +1,147 @@
+// Alerts from other programs (e.g. human_detect_analyze.py) arrive at the
+// dashboard server (POST /api/alert). This page checks every second, shows the
+// newest alert in a red banner, and has the avatar speak it.
+//
+// A camera alert (fall or pain) is shown every time, but spoken only if no camera alert
+// was spoken in the last REPEAT_MS (30 s); one within 30 s of the previous one is
+// skipped. Nothing is ever replayed on a timer, so an event that stops is not repeated.
+// Urgent alerts (a call for help) flash the Bedroom help picture every
+// time, and are spoken every time the sender allows ("speak": false = don't), until
+// someone presses Silence: then that alert is shown quietly (not spoken, no
+// flashing) for SILENCE_MS. Alerts from before the page opened are never
+// replayed, and an alert being spoken is never cut off by the next one: an
+// urgent alert waits for it to finish.
+
+(() => {
+  const POLL_MS = 1000, REPEAT_MS = 30 * 1000, SILENCE_MS = 10 * 60 * 1000;
+  const silencedUntil = new Map();   // message -> time until which it stays quiet
+  const banner = document.getElementById("alert-banner");
+  const text = document.getElementById("alert-text");
+  const when = document.getElementById("alert-time");
+  const hint = document.getElementById("alert-hint");
+  let lastId = null, speakingAlertUntil = 0, waitingUrgent = null;
+  // With several dashboard pages open, only the most recently loaded one speaks alerts
+  // and reports "help" (the server tells each page which one that is).
+  const PAGE_ID = Math.random().toString(36).slice(2);
+  let isSpeaker = true;
+  const ownNonces = new Set();   // alerts this page raised itself and already handled
+  let pageVersion = null;        // the server's code version when this page loaded
+  let cameraSpokenAt = 0;         // when the avatar last said a camera alert
+
+  const clock = t => new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+
+  // Browsers only allow speech after the user has interacted with the page once.
+  function updateHint() {
+    const ok = !navigator.userActivation || navigator.userActivation.hasBeenActive;
+    hint.hidden = ok;
+  }
+  ["pointerdown", "keydown"].forEach(ev => window.addEventListener(ev, updateHint, { passive: true }));
+
+  function handle(alert) {
+    const now = Date.now();
+    // Silence quiets a camera alert for SILENCE_MS; a new call for help (urgent) is always spoken.
+    const silenced = !alert.urgent && now < (silencedUntil.get(alert.message) || 0);
+    banner.hidden = false;
+    text.textContent = alert.message;
+    when.textContent = clock(alert.time);
+    banner.classList.remove("flash");
+    if (!silenced) { void banner.offsetWidth; banner.classList.add("flash"); }
+    window.dispatchEvent(new CustomEvent("dashboard-alert", { detail: alert }));
+
+    // Every help detection flashes the Bedroom help picture, even when it isn't spoken.
+    if (alert.urgent && window.snapshots) window.snapshots.setHelp(true);
+    if (silenced || alert.speak === false || !isSpeaker) return;   // acknowledged, told not to speak, or another page speaks
+    const tooSoon = !alert.urgent && now - cameraSpokenAt < REPEAT_MS;   // a camera alert was said under 30 s ago
+    if (tooSoon || !window.avatar) return;
+    if (now < speakingAlertUntil) { if (alert.urgent) waitingUrgent = alert; return; }
+    say(alert);
+  }
+
+  function say(alert) {
+    const now = Date.now();
+    // rough guard so the next alert doesn't cut this one off (about 15 characters a second)
+    speakingAlertUntil = now + Math.max(2500, alert.message.length * 70);
+    if (!alert.urgent) cameraSpokenAt = now;
+    window.avatar.speak(alert.message);
+  }
+
+  // The camera analysis's latest result, live under the Living Room picture.
+  function showVlm(v) {
+    const el = document.getElementById("vlm-live");
+    if (!el) return;
+    if (!v) { el.innerHTML = '<span class="vlm-wait">Qwen: waiting for the first camera result…</span>'; return; }
+    const age = Date.now() / 1000 - v.time;
+    const cls = v.verdict === "All Good" ? "vlm-good" : (v.verdict === "In pain" || v.verdict === "Fall") ? "vlm-bad" : "vlm-wait";
+    const esc = s => String(s).replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+    el.innerHTML = `<b class="${cls}">Qwen: ${esc(v.verdict)}</b> · ${v.seconds.toFixed(1)} s · ${clock(v.time)}` +
+      (age > 20 ? ` <span class="vlm-wait">(no new result for ${Math.round(age)} s)</span>` : "") +
+      `<br><span class="vlm-reason">${esc(v.reason)}</span>`;
+  }
+
+  async function poll() {
+    try {
+      const res = await fetch(`/api/alerts?after=${lastId ?? 0}&page=${PAGE_ID}`, { cache: "no-store" });
+      if (res.ok) {
+        const data = await res.json();
+        // The page's code changed on the server: reload, so an open page never runs old code
+        // (not while the avatar is speaking an alert).
+        if (data.version) {
+          if (pageVersion === null) pageVersion = data.version;
+          else if (data.version !== pageVersion && !(window.speechSynthesis && speechSynthesis.speaking)) location.reload();
+        }
+        isSpeaker = !data.speaker || data.speaker === PAGE_ID;
+        showVlm(data.vlm);
+        // First check, or the server restarted (its count starts over): don't replay old alerts.
+        if (lastId === null || data.last < lastId) lastId = data.last;
+        else if (data.alerts.length) {
+          lastId = data.alerts[data.alerts.length - 1].id;
+          const newest = data.alerts[data.alerts.length - 1];  // only the newest matters
+          const raisedHere = newest.nonce && ownNonces.delete(newest.nonce);
+          if (!raisedHere) handle(newest);
+        }
+      }
+    } catch (e) { /* dashboard server restarting; try again next tick */ }
+    if (waitingUrgent && Date.now() >= speakingAlertUntil) { const a = waitingUrgent; waitingUrgent = null; say(a); }
+    setTimeout(poll, POLL_MS);
+  }
+
+  // Silence: the alert on the banner is acknowledged; stop saying it and don't repeat it for SILENCE_MS.
+  document.getElementById("alert-close").addEventListener("click", () => {
+    const message = text.textContent;
+    silencedUntil.set(message, Date.now() + SILENCE_MS);
+    if (waitingUrgent && waitingUrgent.message === message) waitingUrgent = null;
+    if (Date.now() < speakingAlertUntil && window.avatar) { window.avatar.stop(); speakingAlertUntil = 0; }
+    if (window.snapshots) window.snapshots.setHelp(false);   // back to the live Bedroom picture
+    banner.hidden = true;
+  });
+  // ---------- "help" heard by this page's microphone (replaces the Uno Q's help_detect_alert.py) ----------
+  // Every phrase Whisper hears (voice.js "voice-text") is checked for the word "help". Each
+  // detection is sent as an urgent alert, like the Uno Q script did: it always flashes the
+  // Bedroom help picture and is spoken, every time (Silence stops the current one only).
+  // (The microphone is ignored while the avatar talks, so its own alert can't set this off.)
+  const HELP_WORD = /\bhelp\b/i;
+  const HELP_MESSAGE = "Alert, Mister Williams Smith Needs help immediately in the bedroom, texted 6192416142 twice";
+  window.isHelpCall = text => HELP_WORD.test(text || "");
+  // The alarm starts on this page at once (banner, flashing, speech), and the server is told so
+  // other open pages show it too; the nonce lets this page skip it when its poll brings it back.
+  function reportHelp() {
+    if (!isSpeaker) return;                                  // one report per detection, from one page
+    const speak = true;                                      // every detection is spoken
+    const nonce = Math.random().toString(36).slice(2);
+    ownNonces.add(nonce);
+    handle({ message: HELP_MESSAGE, time: Date.now() / 1000, urgent: true, speak });
+    fetch("/api/alert", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message: HELP_MESSAGE, urgent: true, speak, nonce }) }).catch(() => {});
+  }
+  // Heard while still being spoken (voice.js early check) ...
+  window.addEventListener("voice-help", reportHelp);
+  // ... or in the phrase's full transcription, unless the early check already raised it.
+  window.addEventListener("voice-text", e => {
+    if (window.isHelpCall(e.detail.text) && !e.detail.helpReported) reportHelp();
+  });
+
+  updateHint();
+  // Every page load starts fresh: the server forgets past alerts before the first check.
+  // This page also becomes the one that speaks alerts.
+  fetch(`/api/alerts/clear?page=${PAGE_ID}`, { method: "POST" }).catch(() => {}).finally(poll);
+})();
