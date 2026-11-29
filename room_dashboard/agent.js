@@ -109,6 +109,14 @@
   }
   $("med-close").addEventListener("click", showCameras);
 
+  // "test calendar" (or "calender"): the reminder replaces the typed command in the text box,
+  // stays there, and the avatar reads it.
+  const CALENDAR_SPEECH = "Please take your medicine at 9 am";
+  function showCalendarReminder() {
+    setTimeout(() => { box.value = CALENDAR_SPEECH; }, 0);   // after Enter's own handling
+    if (window.avatar) window.avatar.speak(CALENDAR_SPEECH);
+  }
+
   // "test wellbeing alert": bedroom and kitchen charts (minutes per day) replace the camera views,
   // a meal reminder shows below, and the avatar asks how he is.
   const WELL_SPEECH = "Hi Mister Smith, are you feel ok? You have missed meals for a few days in a row " +
@@ -210,6 +218,7 @@
   const COMMANDS = [
     ["medicine", new RegExp(TEST + "\\bmedicines?\\b.*\\balerts?\\b"), showMedicineAlert],
     ["wellbeing", new RegExp(TEST + "\\b(well ?being|wellness)\\b.*\\balerts?\\b"), showWellbeingAlert],
+    ["calendar", new RegExp(TEST + "\\bcalend[ae]rs?\\b"), showCalendarReminder],
     ["main", /\bgo ?to ?(the ?)?maine?\b/, goToMain],
   ];
   const findCommand = text => {

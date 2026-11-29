@@ -242,6 +242,8 @@ def serve(port, snapshot_dir):
                 if room in SNAPSHOT_ROOMS + EXTRA_IMAGES:   # only these names, never other files
                     return self.send_snapshot(Path(snapshot_dir) / f"{room}.jpg")
                 return self.send_error(404)
+            if url.path == "/background.webp":           # the page background
+                return self.send_snapshot(Path(snapshot_dir) / "samples" / "background.webp", "image/webp")
             if url.path == "/api/alerts":
                 query = parse_qs(url.query)
                 after = int((query.get("after") or ["0"])[0] or 0)
@@ -311,14 +313,14 @@ def serve(port, snapshot_dir):
             code, reply = openai_chat(messages)
             return self.send_json(code, reply)
 
-        def send_snapshot(self, path):
+        def send_snapshot(self, path, content_type="image/jpeg"):
             try:
                 data = path.read_bytes()
                 mtime = os.path.getmtime(path)
             except OSError:
                 return self.send_error(404, "No snapshot yet")
             self.send_response(200)
-            self.send_header("Content-Type", "image/jpeg")
+            self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(data)))
             self.send_header("Last-Modified", formatdate(mtime, usegmt=True))
             self.send_header("Cache-Control", "no-store")

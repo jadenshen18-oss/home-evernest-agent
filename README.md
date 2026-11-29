@@ -10,7 +10,20 @@ ChatGPT assistant that answers from the room-visit data and a private knowledge 
 
 ## Run the app after the PC restarts
 
-Nothing starts by itself after a restart. Follow these steps in order, in **PowerShell**.
+Nothing starts by itself after a restart.
+
+**Quick start: one command.** In PowerShell, run:
+
+```powershell
+C:\Users\qiaos\claude\education_agent\start_all.ps1
+```
+
+It starts the dashboard and Qwen (steps 1–3 below), with the two scripts in their own windows, and
+opens the page. Then click the page once (step 4). To stop everything, run `start_all.ps1 stop`.
+If PowerShell says "running scripts is disabled", use
+`powershell -ExecutionPolicy Bypass -File C:\Users\qiaos\claude\education_agent\start_all.ps1`.
+
+The steps below do the same thing by hand, in order, in **PowerShell**.
 
 ### 0. Before you start
 
