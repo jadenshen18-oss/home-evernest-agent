@@ -305,5 +305,5 @@
   window.addEventListener("beforeunload", () => synth && synth.cancel());
 
   // exposed for testing in the console
-  window.avatar = { toVisemes, speak, stop, show: v => { queue = [{ t: 0, v }]; } };
+  window.avatar = { toVisemes, speak, stop, isTalking: () => talking, show: v => { queue = [{ t: 0, v }]; } };
 })();

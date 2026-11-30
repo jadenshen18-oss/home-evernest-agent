@@ -44,9 +44,9 @@
     padding: 28px 32px 48px;
   }
   header { max-width: 1800px; margin: 0 auto 20px; }
-  /* Title: Monotype Corsiva (installed with Windows, so it works offline), dark green. */
+  /* Title: Monotype Corsiva (installed with Windows, so it works offline), white with a soft shadow so it reads over the beach picture. */
   h1 { font-family: "Monotype Corsiva", "Palatino Linotype", Georgia, serif; font-size: 54px; line-height: 1.1;
-       font-weight: 400; margin: 0 0 4px; color: #1f5a2e; }
+       font-weight: 400; margin: 0 0 4px; color: #fff; text-shadow: 0 1px 4px rgba(0,0,0,.45); }
   /* See-through cards: the garden background shows through a light frosted glass. */
   .card { background: var(--card-glass); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px);
           border: 1px solid var(--border); border-radius: 12px; padding: 18px 20px 12px; min-width: 0; }
@@ -125,8 +125,18 @@
   .med-alert img { display: block; width: 100%; max-height: 52vh; object-fit: contain; border-radius: 8px; }
   .med-text { margin: 0; text-align: center; color: #d03b3b; font-weight: 800; line-height: 1.1;
               font-size: clamp(40px, 5.5vw, 96px); }
+  .med-doses { margin: 0; padding-left: 1.2em; font-size: 26px; font-weight: 700; line-height: 1.35; color: var(--text-primary); }
   .med-close { font: inherit; font-size: 16px; padding: 8px 18px; border-radius: 8px; cursor: pointer;
                border: 1px solid var(--border); background: var(--page); color: var(--text-primary); }
+  /* "Check medicine again" on the home page (under Clear / Record) and its result line. */
+  .pill-check { display: block; width: 100%; margin: 12px 0 0; font: inherit; font-size: 18px; font-weight: 700;
+                padding: 10px 14px; border-radius: 10px; cursor: pointer;
+                border: 1px solid var(--border); background: var(--page); color: var(--text-primary); }
+  .pill-check:disabled { cursor: wait; opacity: 0.7; }
+  .pill-check-msg { margin: 8px 0 0; font-size: 15px; font-weight: 700; }
+  .pill-check-msg.ok { color: #15803d; }
+  .pill-check-msg.missed { color: #d03b3b; }
+  .pill-check-msg.wait, .pill-check-msg.skipped, .pill-check-msg.error { color: #a16207; }
   /* Wellbeing check: bedroom and kitchen charts side by side, a reminder below. */
   .well-alert { display: flex; flex-direction: column; align-items: center; gap: 18px; padding: 20px; }
   .well-alert[hidden] { display: none; }
@@ -148,6 +158,40 @@
   .well-text { margin: 0; text-align: center; color: #d03b3b; font-weight: 700; line-height: 1.2;
                font-size: clamp(24px, 2.6vw, 40px); padding: 6px 18px; border-radius: 10px;
                background: color-mix(in srgb, var(--surface-1) 88%, transparent); }   /* readable over the garden */
+  /* Memory game: a big picture and clue, four large name buttons. */
+  .mg { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 24px 20px; text-align: center; }
+  .mg[hidden] { display: none; }
+  .mg .mg-title { margin: 0; font-size: 34px; font-weight: 700; color: var(--text-primary); }
+  .mg-progress { margin: 0; font-size: 16px; color: var(--text-secondary); }
+  .mg-face { width: 200px; height: 200px; border-radius: 50%; display: grid; place-items: center;
+             font-size: 72px; font-weight: 700; color: #fff; box-shadow: 0 4px 14px rgba(0,0,0,.25); overflow: hidden; }
+  .mg-face img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 25%; }
+  .mg-clue { margin: 0; max-width: 34em; font-size: 24px; line-height: 1.3; color: var(--text-primary); }
+  .mg-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; width: min(100%, 560px); }
+  .mg-option { font: inherit; font-size: 26px; font-weight: 700; padding: 16px 10px; border-radius: 12px; cursor: pointer;
+               border: 2px solid var(--border); background: var(--page); color: var(--text-primary); }
+  .mg-option:hover:not(:disabled) { border-color: var(--text-primary); }
+  .mg-option:disabled { cursor: default; opacity: .6; }
+  .mg-option.right { background: #1f7a3a; border-color: #1f7a3a; color: #fff; opacity: 1; }
+  .mg-option.wrong { background: #c0392b; border-color: #c0392b; color: #fff; opacity: 1; }
+  .mg-feedback { margin: 0; min-height: 1.3em; font-size: 24px; font-weight: 700; }
+  .mg-feedback.good { color: #1f7a3a; }
+  .mg-feedback.miss { color: #c0392b; }
+  .mg-actions { display: flex; gap: 12px; }
+  /* Communication aid: record, repeat, translate to Mandarin. */
+  .ca { display: flex; flex-direction: column; align-items: center; gap: 18px; padding: 28px 20px; text-align: center; }
+  .ca[hidden] { display: none; }
+  .ca .ca-title { margin: 0; font-size: 34px; font-weight: 700; color: var(--text-primary); }
+  .ca-buttons { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; width: min(100%, 640px); }
+  .ca-btn { font: inherit; font-size: 26px; font-weight: 700; padding: 18px 10px; border-radius: 12px; cursor: pointer;
+            border: 2px solid var(--border); background: var(--page); color: var(--text-primary); }
+  .ca-btn:hover:not(:disabled) { border-color: var(--text-primary); }
+  .ca-btn:disabled { cursor: default; opacity: .5; }
+  .ca-btn.rec { background: #c0392b; border-color: #c0392b; color: #fff; }
+  .ca-status { margin: 0; min-height: 1.3em; font-size: 20px; color: var(--text-secondary); }
+  .ca-said { margin: 0; max-width: 34em; font-size: 24px; line-height: 1.3; color: var(--text-primary); }
+  .ca-zh { margin: 0; max-width: 24em; font-size: 40px; font-weight: 700; line-height: 1.3; color: #1f5a2e; }
+  .ca-said:empty, .ca-zh:empty { display: none; }
 </style>
 </head>
 <body>
@@ -174,6 +218,11 @@
         <label class="field">Voice <select id="voice"></select></label>
         <label class="field">Speed <input id="rate" type="range" min="0.6" max="1.6" step="0.1" value="1"><span id="rate-out">1.0×</span></label>
       </div>
+      <!-- check the pill box at once (skips the watcher's 30-minute wait between reminders) -->
+      <button class="pill-check" id="pill-check" title="Check the pill box now: a missed dose is announced again straight away">💊 Check medicine again</button>
+      <p class="pill-check-msg" id="pill-check-msg" aria-live="polite" hidden></p>
+      <!-- opens the wellbeing view: bedroom and kitchen visit charts, read out by the avatar -->
+      <button class="pill-check" id="well-check" title="Show the bedroom and kitchen visit charts">📊 Check wellbeing</button>
       <p class="mic-status" id="mic-status" aria-live="polite"></p>
       <p class="mic-status" id="record-status" aria-live="polite"></p>
       <div class="answer" id="answer" aria-live="polite" hidden></div>
@@ -185,7 +234,8 @@
   </section>
   <section class="card med-alert" id="med-alert" role="alert" hidden>
     <img id="med-img" alt="Medicine reminder">
-    <p class="med-text">Missed taking afternoon pills!!</p>
+    <p class="med-text">Missed taking medicine!!</p>
+    <ul class="med-doses" id="med-doses"></ul>
     <button class="med-close" id="med-close">Back to cameras</button>
   </section>
   <section class="card well-alert" id="well-alert" role="alert" hidden>
@@ -197,6 +247,30 @@
     <button class="med-close" id="well-close">Back to cameras</button>
   </section>
   <div class="well-tip" id="well-tip" hidden></div>
+  <section class="card mg" id="mg" hidden>
+    <h2 class="mg-title">Who is this?</h2>
+    <p class="mg-progress" id="mg-progress"></p>
+    <div class="mg-face" id="mg-face" aria-hidden="true"></div>
+    <p class="mg-clue" id="mg-clue"></p>
+    <div class="mg-options" id="mg-options"></div>
+    <p class="mg-feedback" id="mg-feedback" aria-live="polite"></p>
+    <div class="mg-actions">
+      <button class="med-close" id="mg-again" hidden>Play again</button>
+      <button class="med-close" id="mg-close">Back to cameras</button>
+    </div>
+  </section>
+  <section class="card ca" id="ca" hidden>
+    <h2 class="ca-title">Communication aid</h2>
+    <div class="ca-buttons">
+      <button class="ca-btn" id="ca-record">🎙 Record</button>
+      <button class="ca-btn" id="ca-repeat">🔁 Repeat</button>
+      <button class="ca-btn" id="ca-mandarin">中文 Mandarin</button>
+    </div>
+    <p class="ca-status" id="ca-status" aria-live="polite"></p>
+    <p class="ca-said" id="ca-said"></p>
+    <p class="ca-zh" id="ca-zh" lang="zh-CN"></p>
+    <button class="med-close" id="ca-close">Back to cameras</button>
+  </section>
   </main>
 </div>
 <script>
@@ -333,6 +407,8 @@ loadRoomData();
 <script src="portrait.js"></script>
 <script src="avatar.js"></script>
 <script src="voice.js"></script>
+<script src="memory_game.js"></script>
+<script src="comm_aid.js"></script>
 <script src="agent.js"></script>
 <script src="alerts.js"></script>
 <script src="recorder.js"></script>

@@ -10,7 +10,7 @@
 // someone presses Silence: then that alert is shown quietly (not spoken, no
 // flashing) for SILENCE_MS. Alerts from before the page opened are never
 // replayed, and an alert being spoken is never cut off by the next one: an
-// urgent alert waits for it to finish.
+// alert that arrives while one is being spoken is dropped, not saved for later.
 
 (() => {
   const POLL_MS = 1000, REPEAT_MS = 30 * 1000, SILENCE_MS = 10 * 60 * 1000;
@@ -19,7 +19,7 @@
   const text = document.getElementById("alert-text");
   const when = document.getElementById("alert-time");
   const hint = document.getElementById("alert-hint");
-  let lastId = null, speakingAlertUntil = 0, waitingUrgent = null;
+  let lastId = null, speakingAlertUntil = 0;
   // With several dashboard pages open, only the most recently loaded one speaks alerts
   // and reports "help" (the server tells each page which one that is).
   const PAGE_ID = Math.random().toString(36).slice(2);
@@ -51,9 +51,12 @@
     // Every help detection flashes the Bedroom help picture, even when it isn't spoken.
     if (alert.urgent && window.snapshots) window.snapshots.setHelp(true);
     if (silenced || alert.speak === false || !isSpeaker) return;   // acknowledged, told not to speak, or another page speaks
-    const tooSoon = !alert.urgent && now - cameraSpokenAt < REPEAT_MS;   // a camera alert was said under 30 s ago
+    // A missed-medicine warning (kind "medicine", from the pill-box watcher, at most hourly) is
+    // always spoken; the 30 s rule is only for the frequent camera (fall / pain) alerts.
+    const medicine = alert.kind === "medicine";
+    const tooSoon = !alert.urgent && !medicine && now - cameraSpokenAt < REPEAT_MS;   // a camera alert was said under 30 s ago
     if (tooSoon || !window.avatar) return;
-    if (now < speakingAlertUntil) { if (alert.urgent) waitingUrgent = alert; return; }
+    if (now < speakingAlertUntil) return;   // something is being said: drop this one, never saved to say later
     say(alert);
   }
 
@@ -61,7 +64,7 @@
     const now = Date.now();
     // rough guard so the next alert doesn't cut this one off (about 15 characters a second)
     speakingAlertUntil = now + Math.max(2500, alert.message.length * 70);
-    if (!alert.urgent) cameraSpokenAt = now;
+    if (!alert.urgent && alert.kind !== "medicine") cameraSpokenAt = now;
     window.avatar.speak(alert.message);
   }
 
@@ -91,6 +94,8 @@
         }
         isSpeaker = !data.speaker || data.speaker === PAGE_ID;
         showVlm(data.vlm);
+        // The pill-box watcher's latest check (agent.js shows it after "Check medicine again").
+        if (data.pillbox) window.dispatchEvent(new CustomEvent("pillbox-status", { detail: data.pillbox }));
         // First check, or the server restarted (its count starts over): don't replay old alerts.
         if (lastId === null || data.last < lastId) lastId = data.last;
         else if (data.alerts.length) {
@@ -101,7 +106,6 @@
         }
       }
     } catch (e) { /* dashboard server restarting; try again next tick */ }
-    if (waitingUrgent && Date.now() >= speakingAlertUntil) { const a = waitingUrgent; waitingUrgent = null; say(a); }
     setTimeout(poll, POLL_MS);
   }
 
@@ -109,7 +113,6 @@
   document.getElementById("alert-close").addEventListener("click", () => {
     const message = text.textContent;
     silencedUntil.set(message, Date.now() + SILENCE_MS);
-    if (waitingUrgent && waitingUrgent.message === message) waitingUrgent = null;
     if (Date.now() < speakingAlertUntil && window.avatar) { window.avatar.stop(); speakingAlertUntil = 0; }
     if (window.snapshots) window.snapshots.setHelp(false);   // back to the live Bedroom picture
     banner.hidden = true;

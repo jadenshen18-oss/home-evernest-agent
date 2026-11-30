@@ -8,8 +8,9 @@ typed questions through ChatGPT using the room-visit data and a private knowledg
 | Part | What it does | Runs from |
 |---|---|---|
 | `dashboard.py` / `dashboard.ps1` | Web page server, and starts the Qwen model server (FastFlowLM) | this folder |
-| `human_detect_analyze.py` | Camera frames from the board → Qwen → fall/pain alerts and live verdicts | `C:\Users\qiaos\VLM` (copy in `../vlm`) |
+| `human_detect_analyze.py` | `"human-detector"` snapshots from the board → Qwen → fall/pain alerts and live verdicts | `C:\Users\qiaos\VLM` (copy in `../vlm`) |
 | `help_detect_alert.py` | "help" keyword from the board → urgent help alert | `C:\Users\qiaos\VLM` (copy in `../vlm`) |
+| mmd `server.py` + `watch_board.py` | `"pill-box"` snapshots from the board, one every 10 s → mmd model → missed-medicine warning and medicine view | `C:\Users\qiaos\MMD` (see its README) |
 
 ## Before you start
 
@@ -47,6 +48,31 @@ cd C:\Users\qiaos\VLM; python help_detect_alert.py
 
 You should see `Connected to … waiting for 'help' keyword detections...`.
 
+**3b. Pill-box check (mmd).** In two more new PowerShell windows, first the mmd model server
+(wait for `mmd running at http://127.0.0.1:8000`, about 20 s), then the watcher:
+
+```powershell
+cd C:\Users\qiaos\MMD; python server.py
+```
+
+```powershell
+cd C:\Users\qiaos\MMD; python watch_board.py
+```
+
+The watcher prints one line per checked snapshot, e.g.
+`Tuesday 21:00: compartment 2 (top right) has 2 pills left. 12 markers, 12 pills -> missed`.
+The board sends each snapshot as `{"name", "timestamp", "image"}`. Those named
+`"human-detector"` go only to step 2's Qwen analysis; those named `"pill-box"` go only to
+this watcher.
+Snapshots without the pill box are skipped. On a missed dose today, the avatar speaks the
+warning and the page switches to the medicine view: the checked photo with each compartment's
+weekday and pill count, plus the totals. While still missed, it repeats every 30 minutes.
+**💊 Check medicine again** on the home page (under Clear / Record) skips that wait. It waits
+for the next pill-box snapshot (within about 10 s), checks it at once, and announces a
+still-missed dose again. The result shows under the button, e.g. "✓ Medicine taken: no
+missed dose".
+`start_all.ps1` starts both of these too.
+
 **4. Open the page and turn the voice on.** Go to http://127.0.0.1:8765/room_dashboard/ in Chrome
 (or use the tab step 1 opened) and **click anywhere on the page once**. Browsers keep a page silent
 until it's clicked; the yellow "Voice alerts are OFF" bar disappears when the voice is on.
@@ -54,8 +80,12 @@ until it's clicked; the yellow "Voice alerts are OFF" bar disappears when the vo
 ## Check it's working
 
 - The four room pictures show, and the Living Room tile has a live **"Qwen: All Good · 3.x s"** line.
-- Type `test medicine alert` and press Enter: the medicine picture shows and the avatar speaks.
-  Type `go to main` to return.
+- Click **💊 Check medicine again**: within about 10 s the button shows the result of the next
+  pill-box check.
+- Real pill-box warning without the board: with mmd's `server.py` running, run
+  `cd C:\Users\qiaos\MMD; python watch_board.py --test-images med-images\img1.jpg --at 2026-12-01T21:00 --count 1`.
+  The page switches to the medicine view with the checked photo, and the avatar says once that
+  the morning and evening medicine were missed. Click **Back to cameras** to return.
 - Server status:
 
 ```powershell
@@ -64,7 +94,7 @@ C:\Users\qiaos\claude\education_agent\room_dashboard\dashboard.ps1 status
 
 ## Stop it
 
-Press **Ctrl+C** in the windows from steps 2 and 3, then:
+Press **Ctrl+C** in the windows from steps 2, 3 and 3b, then:
 
 ```powershell
 C:\Users\qiaos\claude\education_agent\room_dashboard\dashboard.ps1 stop
@@ -73,7 +103,13 @@ C:\Users\qiaos\claude\education_agent\room_dashboard\dashboard.ps1 stop
 ## Using it
 
 - **Type** a question and press **Enter**; EverNest answers out loud (ChatGPT, with web search for general questions).
-- **Commands:** `test medicine alert`, `test wellbeing alert`, `go to main`.
+- **📊 Check wellbeing** (under Check medicine again): the bedroom and kitchen visit charts and a
+  meal reminder replace the camera views, and the avatar reads it out.
+- Every view has a **Back to cameras** button to return to the home page.
+- **💊 Check medicine again** (under Clear / Record): checks the pill box on its next snapshot,
+  without waiting for the 30-minute reminder.
+- **`communication aid`:** press **Record**, let yourself or someone else speak, press **Stop**. **Repeat** plays it again;
+  **中文 Mandarin** shows what was said with its Mandarin translation and speaks it (sent to OpenAI; nothing is kept).
 - **Clear** empties the text box; **🎙 Record** records your voice and plays it back (kept in the page only).
 - **Silence** on the red banner stops the current alert.
 - Camera alerts within 30 s of the previous spoken one are shown but not spoken; help alerts are always spoken.

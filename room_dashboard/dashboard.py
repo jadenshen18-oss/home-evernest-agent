@@ -22,6 +22,7 @@ Each command prints lines starting with OK, WARN or ERROR, and exits 0 on
 success, 1 on failure, so another script or agent can check the result.
 """
 import argparse
+import base64
 import json
 import os
 import re
@@ -57,7 +58,7 @@ VOICE_INPUT = False
 # Folder holding the latest room snapshots, shown on the page in this order.
 DEFAULT_SNAPSHOT_DIR = r"C:\Users\qiaos\VLM"
 SNAPSHOT_ROOMS = ("livingroom", "kitchen", "bedroom", "office")
-EXTRA_IMAGES = ("mmd_test",                 # shown by the "test medicine alert" command
+EXTRA_IMAGES = ("mmd_check",                # latest pill-box check (C:\Users\qiaos\MMD\watch_board.py)
                 "bedroom_help",             # shown in the Bedroom tile while a help alert is active
                 "garden")                   # the page background
 
@@ -191,17 +192,89 @@ def openai_chat(messages):
     return 200, {"answer": re.sub(r"\s+", " ", answer).strip(), "model": data.get("model", model), "searched": searched}
 
 
+# ---------- communication aid: recording -> words -> Mandarin text and speech (OpenAI) ----------
+TRANSCRIBE_MODEL = "gpt-4o-mini-transcribe"
+TTS_MODEL = "gpt-4o-mini-tts"
+
+
+def openai_post(path, body, content_type, key, timeout=60):
+    """POST to the OpenAI API; returns the raw response bytes. Raises RuntimeError with a readable reason."""
+    req = urllib.request.Request("https://api.openai.com/v1/" + path, body,
+                                 {"Content-Type": content_type, "Authorization": f"Bearer {key}"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return r.read()
+    except urllib.error.HTTPError as e:
+        try:
+            why = json.load(e).get("error", {}).get("message", "")
+        except ValueError:
+            why = ""
+        raise RuntimeError(f"OpenAI answered {e.code}: {why[:300]}")
+    except OSError as e:
+        raise RuntimeError(f"Couldn't reach OpenAI ({e}). Is the internet connected?")
+
+
+def translate_recording(audio, mime):
+    """Recording -> (what was said, its Mandarin translation, Mandarin speech as mp3 bytes)."""
+    key = openai_key()
+    if not key:
+        raise RuntimeError(f"No OpenAI key: set OPENAI_API_KEY or put it in {DEFAULT_KEY_FILE}.")
+    ext = {"audio/ogg": "ogg", "audio/mp4": "mp4", "audio/wav": "wav", "audio/mpeg": "mp3"}.get(mime.split(";")[0], "webm")
+    boundary = "----evernest" + os.urandom(8).hex()
+    form = (f"--{boundary}\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\n{TRANSCRIBE_MODEL}\r\n"
+            f"--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"speech.{ext}\"\r\n"
+            f"Content-Type: {mime.split(';')[0] or 'audio/webm'}\r\n\r\n").encode() + audio + f"\r\n--{boundary}--\r\n".encode()
+    said = json.loads(openai_post("audio/transcriptions", form, f"multipart/form-data; boundary={boundary}", key))
+    said = (said.get("text") or "").strip()
+    if not said:
+        return "", "", b""
+    code, reply = openai_chat_plain([
+        {"role": "system", "content": "Translate the user's words into natural, spoken Mandarin Chinese (Simplified "
+                                      "characters). Reply with the translation only, no notes or pinyin."},
+        {"role": "user", "content": said}])
+    if code != 200:
+        raise RuntimeError(reply["error"])
+    mandarin = reply["answer"]
+    speech = openai_post("audio/speech", json.dumps({"model": TTS_MODEL, "voice": "coral", "input": mandarin,
+                                                     "instructions": "Speak clearly and warmly in Mandarin, at a calm pace.",
+                                                     "response_format": "mp3"}).encode(), "application/json", key)
+    return said, mandarin, speech
+
+
+def openai_chat_plain(messages):
+    """Like openai_chat, without web search (for translation)."""
+    key = openai_key()
+    model = user_env("OPENAI_MODEL") or DEFAULT_CHAT_MODEL
+    payload = {"model": model, "input": messages, "max_output_tokens": 2000}
+    if model.startswith(("gpt-5", "o")):
+        payload["reasoning"] = {"effort": "low"}
+    try:
+        data = json.loads(openai_post("responses", json.dumps(payload).encode(), "application/json", key))
+    except RuntimeError as e:
+        return 502, {"error": str(e)}
+    answer = "".join(c.get("text", "") for item in data.get("output") or [] if item.get("type") == "message"
+                     for c in item.get("content") or [] if c.get("type") == "output_text")
+    return 200, {"answer": answer.strip()}
+
+
 # ---------- the web server itself (runs in the background process) ----------
 def serve(port, snapshot_dir):
     """Serve the project folder, room snapshots at /snapshots/<room>.jpg, and an alert inbox:
     POST /api/alert {"message": "...", "urgent": false, "speak": true}
                                         -> queued for the page (the avatar speaks it; repeats of a
                                            message are silent for 10 min unless urgent is true)
+                                           optional "kind": "medicine" + "detail": {"title", "lines"}
+                                           -> the page also switches to the medicine view
     GET  /api/alerts?after=<id>         -> alerts newer than id
     POST /api/vlm {"verdict", "reason", "seconds"}
                                         -> the camera analysis's latest result, shown on the page
     POST /api/alerts/clear?page=<id>    -> forget all past alerts (the page does this on load);
                                            that page becomes the one that speaks alerts
+    POST /api/pillbox {"status", "summary", "recheck"}
+                                        -> the pill-box watcher's latest check (C:\\Users\\qiaos\\MMD\\
+                                           watch_board.py), shown on the page; replies with recheck_at
+    GET  /api/pillbox                   -> {"recheck_at": t}: when "Check medicine again" was last clicked
+    POST /api/pillbox/recheck           -> "Check medicine again" on the home page: check the pill box at once
     """
     import threading
     from email.utils import formatdate
@@ -215,6 +288,8 @@ def serve(port, snapshot_dir):
     speaker = {"page": None, "seen": 0.0}
     # The camera analysis's latest verdict (POST /api/vlm from human_detect_analyze.py), shown live.
     vlm = {"latest": None}
+    # The pill-box watcher's latest check, and when the page last asked it to check again at once.
+    pillbox = {"latest": None, "recheck_at": 0.0}
 
     class Handler(SimpleHTTPRequestHandler):
         def __init__(self, *a, **k):
@@ -242,6 +317,12 @@ def serve(port, snapshot_dir):
                 if room in SNAPSHOT_ROOMS + EXTRA_IMAGES:   # only these names, never other files
                     return self.send_snapshot(Path(snapshot_dir) / f"{room}.jpg")
                 return self.send_error(404)
+            if url.path.startswith("/family/"):        # memory-game face photos: VLM/family/<name>.jpg
+                name = url.path[len("/family/"):]
+                if re.fullmatch(r"[a-z]+\.(jpg|png|webp)", name):   # plain names only, never other folders
+                    kind = {"jpg": "image/jpeg", "png": "image/png", "webp": "image/webp"}[name.rsplit(".", 1)[1]]
+                    return self.send_snapshot(Path(snapshot_dir) / "family" / name, kind)
+                return self.send_error(404)
             if url.path == "/background.webp":           # the page background
                 return self.send_snapshot(Path(snapshot_dir) / "samples" / "background.webp", "image/webp")
             if url.path == "/api/alerts":
@@ -257,12 +338,28 @@ def serve(port, snapshot_dir):
                     newer = [a for a in alerts if a["id"] > after]
                     last = alerts[-1]["id"] if alerts else 0
                 return self.send_json(200, {"alerts": newer, "last": last, "speaker": speaker["page"],
-                                            "version": page_version(), "vlm": vlm["latest"]})
+                                            "version": page_version(), "vlm": vlm["latest"],
+                                            "pillbox": pillbox["latest"]})
+            if url.path == "/api/pillbox":                # the watcher asks: was "Check medicine again" clicked?
+                return self.send_json(200, {"recheck_at": pillbox["recheck_at"]})
             return super().do_GET()
 
         def do_POST(self):
             if urlparse(self.path).path == "/api/chat":
                 return self.chat()
+            if urlparse(self.path).path == "/api/translate":     # communication aid: recording -> Mandarin
+                origin = self.headers.get("Origin")
+                if origin and origin != f"http://{HOST}:{port}":
+                    return self.send_json(403, {"error": "forbidden"})
+                size = int(self.headers.get("Content-Length") or 0)
+                if not 0 < size <= 20_000_000:
+                    return self.send_json(400, {"error": "Send a recording (up to 20 MB)."})
+                try:
+                    said, mandarin, speech = translate_recording(self.rfile.read(size), self.headers.get("Content-Type") or "")
+                except RuntimeError as e:
+                    return self.send_json(502, {"error": str(e)})
+                return self.send_json(200, {"text": said, "mandarin": mandarin,
+                                            "audio": base64.b64encode(speech).decode()})
             if urlparse(self.path).path == "/api/vlm":            # latest camera verdict, for display
                 try:
                     body = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 10_000)) or b"{}")
@@ -271,6 +368,21 @@ def serve(port, snapshot_dir):
                 except (ValueError, TypeError, AttributeError):
                     return self.send_json(400, {"error": "bad verdict"})
                 return self.send_json(200, {"ok": True})
+            if urlparse(self.path).path == "/api/pillbox":        # the pill-box watcher's latest check
+                try:
+                    body = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 10_000)) or b"{}")
+                    pillbox["latest"] = {"status": str(body.get("status", ""))[:20],
+                                         "summary": str(body.get("summary", ""))[:300],
+                                         "recheck": body.get("recheck") is True, "time": time.time()}
+                except (ValueError, TypeError, AttributeError):
+                    return self.send_json(400, {"error": "bad pill-box status"})
+                return self.send_json(200, {"ok": True, "recheck_at": pillbox["recheck_at"]})
+            if urlparse(self.path).path == "/api/pillbox/recheck":  # "Check medicine again" on the home page
+                origin = self.headers.get("Origin")
+                if origin and origin != f"http://{HOST}:{port}":
+                    return self.send_json(403, {"error": "forbidden"})
+                pillbox["recheck_at"] = time.time()
+                return self.send_json(200, {"ok": True, "at": pillbox["recheck_at"]})
             if urlparse(self.path).path == "/api/alerts/clear":   # page refresh: forget past alerts
                 origin = self.headers.get("Origin")
                 if origin and origin != f"http://{HOST}:{port}":
@@ -288,13 +400,21 @@ def serve(port, snapshot_dir):
                 urgent = body.get("urgent") is True     # spoken every time, even if repeated
                 speak = body.get("speak") is not False  # false: shown (and flashed) but not spoken
                 nonce = str(body.get("nonce") or "")[:40]  # lets the sending page recognise its own alert
-            except (ValueError, AttributeError):
-                message, urgent, speak, nonce = "", False, True, ""
+                # "medicine" (from the mmd pill-box watcher): the page switches to the medicine view
+                # and shows detail = {"title": "...", "lines": ["...", ...]} under the pill-box photo.
+                kind = "medicine" if body.get("kind") == "medicine" else ""
+                d = body.get("detail") if isinstance(body.get("detail"), dict) else {}
+                detail = {"title": str(d.get("title", ""))[:120],
+                          "lines": [str(x)[:300] for x in (d.get("lines") or [])[:6]]} if kind else None
+            except (ValueError, AttributeError, TypeError):
+                message, urgent, speak, nonce, kind, detail = "", False, True, "", "", None
             if not message:
                 return self.send_json(400, {"error": "message is required"})
             with lock:
                 alert = {"id": (alerts[-1]["id"] + 1) if alerts else 1, "message": message, "time": time.time(),
                          "urgent": urgent, "speak": speak, "nonce": nonce}
+                if kind:
+                    alert.update(kind=kind, detail=detail)
                 alerts.append(alert)
                 del alerts[:-50]
             return self.send_json(200, {"ok": True, "id": alert["id"]})

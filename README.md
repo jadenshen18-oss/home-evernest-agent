@@ -18,8 +18,20 @@ Nothing starts by itself after a restart.
 C:\Users\qiaos\claude\education_agent\start_all.ps1
 ```
 
-It starts the dashboard and Qwen (steps 1–3 below), with the two scripts in their own windows, and
+It starts the dashboard and Qwen (steps 1–3 below), with the two camera scripts and the mmd pill-box check
+(`C:\Users\qiaos\MMD`: `server.py` and `watch_board.py`) in their own windows, and
 opens the page. Then click the page once (step 4). To stop everything, run `start_all.ps1 stop`.
+
+Stopping a script also closes its window, so windows don't pile up. If a script has crashed
+and left its window open, the next `start_all.ps1` closes that window before opening a new one.
+To restart just one script (and its window), e.g. after changing it:
+
+```powershell
+C:\Users\qiaos\claude\education_agent\start_all.ps1 restart -Script watch_board.py
+```
+
+`-Script` takes `human_detect_analyze.py`, `help_detect_alert.py`, `server.py` (mmd) or
+`watch_board.py`; the dashboard and Qwen are left running. `stop -Script …` stops just that one.
 If PowerShell says "running scripts is disabled", use
 `powershell -ExecutionPolicy Bypass -File C:\Users\qiaos\claude\education_agent\start_all.ps1`.
 
@@ -83,8 +95,9 @@ cd C:\Users\qiaos\VLM; python help_detect_alert.py
 
 - The four room pictures show (Living Room, Kitchen, Bedroom, Office).
 - Under the Living Room picture, a live line like **"Qwen: All Good · 3.2 s · 08:36:36 PM"** updates every few seconds.
-- Type `test medicine alert` in the text box and press **Enter**: the medicine picture appears and the avatar speaks.
-  Type `go to main` and press **Enter** to return to the cameras.
+- Under the text box, click **💊 Check medicine again**: the result of the next pill-box check
+  shows under the button within about 10 s. If today's dose is missed, the medicine view opens
+  and the avatar speaks the warning. Click **Back to cameras** to return.
 - To check the servers at any time:
 
 ```powershell

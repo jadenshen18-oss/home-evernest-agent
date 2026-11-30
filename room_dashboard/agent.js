@@ -80,48 +80,99 @@
   }
 
   // ---------- commands (handled here, never sent to ChatGPT) ----------
-  const grid = document.querySelector(".snap-grid"), med = $("med-alert"), well = $("well-alert");
+  const grid = document.querySelector(".snap-grid"), med = $("med-alert"), well = $("well-alert"), game = $("mg"), aid = $("ca");
 
-  // The avatar reads a reminder; just after it has finished, the text box is emptied so a new
-  // command can be entered (waits until the browser stops speaking, 30 s at most, e.g. if
-  // speech is blocked). Anything typed in the meantime is kept.
-  function speakThenClear(text) {
-    if (window.avatar) window.avatar.speak(text);
-    const t0 = Date.now(), before = box.value;
-    const timer = setInterval(() => {
-      const started = Date.now() - t0 > 1500;
-      if ((started && !speechSynthesis.speaking) || Date.now() - t0 > 30000) {
-        clearInterval(timer);
-        box.value = box.value.startsWith(before) ? box.value.slice(before.length).replace(/^\s+/, "") : box.value;
-      }
-    }, 250);
+  function showPanel(panel) {
+    grid.hidden = true; med.hidden = panel !== med; well.hidden = panel !== well; game.hidden = panel !== game; aid.hidden = panel !== aid;
+    if (panel !== game && window.memoryGame) window.memoryGame.stop();
+    if (panel !== aid && window.commAid) window.commAid.close();
   }
-  function showPanel(panel) { grid.hidden = true; med.hidden = panel !== med; well.hidden = panel !== well; }
-  function showCameras() { med.hidden = true; well.hidden = true; grid.hidden = false; }
+  function showCameras() { showPanel(null); grid.hidden = false; }
 
-  // "test medicine alert": the medicine reminder replaces the camera views and the avatar speaks it.
-  const MED_SPEECH = "Mister William Smith, please remember to take your medicine right away. " +
-    "Will text 6 1 9, 2 4 1, 6 1 4 2 if the medicine is still not taken in one hour. Thank you";
-  function showMedicineAlert() {
-    $("med-img").src = `/snapshots/mmd_test.jpg?t=${Date.now()}`;
-    showPanel(med);
-    speakThenClear(MED_SPEECH);
+  // "test memory games": the memory game (memory_game.js) replaces the camera views.
+  function showMemoryGame() {
+    showPanel(game);
+    setTimeout(() => { box.value = ""; }, 0);
+    window.memoryGame.start();
   }
+  $("mg-close").addEventListener("click", showCameras);
+
+  // "communication aid": record someone talking, repeat it, or translate it into Mandarin (comm_aid.js).
+  function showCommAid() {
+    showPanel(aid);
+    setTimeout(() => { box.value = ""; }, 0);
+    window.commAid.open();
+  }
+  $("ca-close").addEventListener("click", showCameras);
+
+  // The medicine view: shown only for a real missed dose from the pill-box watcher (below).
+  const medTitle = med.querySelector(".med-text");
+  const recheckBtn = $("pill-check"), recheckMsg = $("pill-check-msg");
   $("med-close").addEventListener("click", showCameras);
+
+  // A real missed dose, found by the pill-box watcher (C:\Users\qiaos\MMD\watch_board.py):
+  // the same medicine view, with the checked pill-box photo (each compartment tagged with its
+  // weekday and pill count, plus the totals) and the watcher's summary lines. alerts.js shows
+  // the banner and the avatar speaks the warning.
+  const escHtml = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  window.addEventListener("dashboard-alert", e => {
+    const a = e.detail;
+    if (!a || a.kind !== "medicine") return;
+    const d = a.detail || {};
+    medTitle.textContent = d.title || "Missed taking medicine!!";
+    $("med-doses").innerHTML = (d.lines || []).map(l => `<li>${escHtml(l)}</li>`).join("");
+    $("med-img").src = `/snapshots/mmd_check.jpg?t=${Date.now()}`;
+    showPanel(med);
+  });
+
+  // "Check medicine again" (home page, under Clear / Record): the pill-box watcher checks its
+  // next snapshot at once instead of waiting up to 30 minutes; a still-missed dose is announced
+  // again straight away (the alert above). The watcher's report (via alerts.js) shows under the button.
+  const recheck = { clickedAt: 0, answeredAt: 0, timer: null };
+  const clockOf = t => new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  function recheckDone(cls, text) {
+    clearTimeout(recheck.timer);
+    recheck.clickedAt = 0; recheck.answeredAt = Date.now();
+    recheckBtn.disabled = false; recheckBtn.textContent = "💊 Check medicine again";
+    recheckMsg.className = `pill-check-msg ${cls}`; recheckMsg.textContent = text; recheckMsg.hidden = false;
+  }
+  recheckBtn.addEventListener("click", async () => {
+    recheckBtn.disabled = true; recheckBtn.textContent = "Checking…";
+    recheckMsg.className = "pill-check-msg wait"; recheckMsg.textContent = "Checking the pill box now…"; recheckMsg.hidden = false;
+    try {
+      const res = await fetch("/api/pillbox/recheck", { method: "POST" });
+      recheck.clickedAt = (await res.json()).at;
+    } catch (e) {
+      return recheckDone("error", "Couldn't reach the dashboard server. Try again.");
+    }
+    clearTimeout(recheck.timer);
+    recheck.timer = setTimeout(() => recheckDone("error",
+      "No answer from the pill-box check. Is watch_board.py running?"), 45000);
+  });
+  window.addEventListener("pillbox-status", e => {
+    const s = e.detail;
+    if (!recheck.clickedAt || !s.recheck || s.time < recheck.clickedAt) return;   // not the answer to this click
+    const at = clockOf(s.time);
+    if (s.status === "ok") recheckDone("ok", `✓ Medicine taken: no missed dose (checked ${at}).`);
+    else if (s.status === "missed") recheckDone("missed", `Still missed (checked ${at}): reminder repeated.`);
+    else recheckDone(s.status, `${s.summary} (${at})`);
+  });
 
   // "test calendar" (or "calender"): the reminder replaces the typed command in the text box,
   // stays there, and the avatar reads it.
-  const CALENDAR_SPEECH = "Please take your medicine at 9 am";
+  const CALENDAR_SPEECH = "Mister William Smith, please take your medicine at 9 am";
   function showCalendarReminder() {
     setTimeout(() => { box.value = CALENDAR_SPEECH; }, 0);   // after Enter's own handling
     if (window.avatar) window.avatar.speak(CALENDAR_SPEECH);
   }
 
-  // "test wellbeing alert": bedroom and kitchen charts (minutes per day) replace the camera views,
+  // "Check wellbeing" button: bedroom and kitchen charts (minutes per day) replace the camera views,
   // a meal reminder shows below, and the avatar asks how he is.
-  const WELL_SPEECH = "Hi Mister Smith, are you feel ok? You have missed meals for a few days in a row " +
-    "and you were not having good sleep for 3 days. Let me know if I shall reach out to your care giver " +
-    "to pay your a visit to help? Thank you.";
+  // Said at night (the demo is in the evening), so it ends by closing the day.
+  const WELL_SPEECH = "Good evening, Mister Smith. Are you feeling ok? You have missed meals for a few days in a row, " +
+    "and you have not been sleeping well for 3 days. Let me know if I should ask your caregiver " +
+    "to pay you a visit tomorrow. Before bed, try a light snack and a glass of water. " +
+    "Thank you for today, Mister Smith. Have a restful night, sleep well, and good night.";
   const tip = $("well-tip");
   const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const dayLabel = d => `${MON[+d.slice(5, 7) - 1]} ${+d.slice(8, 10)}`;
@@ -198,28 +249,19 @@
     barChart($("well-bedroom"), "bedroom", "Bedroom");
     barChart($("well-kitchen"), "kitchen", "Kitchen");
     showPanel(well);
-    speakThenClear(WELL_SPEECH);
+    if (window.avatar) window.avatar.speak(WELL_SPEECH);
   }
   $("well-close").addEventListener("click", showCameras);
-  // Matched loosely: other words around the command (or "alerts") don't stop it.
-  // "go to main": back to the 2 x 2 camera views with the live Bedroom picture (ending any help
-  // picture or flashing), then an empty text box for the next command.
-  function goToMain() {
-    showCameras();
-    if (window.snapshots) window.snapshots.setHelp(false);
-    box.value = "";
-  }
-  // Spoken or typed the same way. "test" also matches Whisper's "text"/"tests", and
-  // "wellbeing" its "well-being"/"well being"/"wellness".
-  // "go to main" also matches written together or with hyphens ("gotomain", "go-to-main"),
-  // "go to the main page", and Whisper's "go to Maine"; "go" must start a word, so
-  // "I forgot to maintain it" isn't taken as the command.
+  // "Check wellbeing" on the home page (under "Check medicine again") opens the wellbeing view.
+  $("well-check").addEventListener("click", showWellbeingAlert);
+  // Matched loosely: other words around the command don't stop it.
+  // Spoken or typed the same way. "test" also matches Whisper's "text"/"tests".
+  // (Each view has a "Back to cameras" button to return to the home page.)
   const TEST = "\\b(test|tests|text|texts)\\b.*";
   const COMMANDS = [
-    ["medicine", new RegExp(TEST + "\\bmedicines?\\b.*\\balerts?\\b"), showMedicineAlert],
-    ["wellbeing", new RegExp(TEST + "\\b(well ?being|wellness)\\b.*\\balerts?\\b"), showWellbeingAlert],
+    ["memory", new RegExp(TEST + "\\bmemory\\b.*\\bgames?\\b"), showMemoryGame],
     ["calendar", new RegExp(TEST + "\\bcalend[ae]rs?\\b"), showCalendarReminder],
-    ["main", /\bgo ?to ?(the ?)?maine?\b/, goToMain],
+    ["aid", /\bcommunications? ?aids?\b/, showCommAid],
   ];
   const findCommand = text => {
     const words = (text || "").toLowerCase().replace(/[^a-z ]/g, " ").replace(/\s+/g, " ").trim();

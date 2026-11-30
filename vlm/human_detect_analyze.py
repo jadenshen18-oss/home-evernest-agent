@@ -9,7 +9,11 @@ import socketio
 from openai import OpenAI
 
 BOARD_URL = "http://192.168.1.219:7000"
-DOWNSCALED_PATH = r"C:\Users\qiaos\VLM\livingroom.jpg"
+# Snapshots arrive as {"name": ..., "timestamp": ..., "image": ...}. Only the human detector's
+# snapshots go to Qwen for fall / pain analysis; other devices' snapshots (e.g. a pill-box
+# camera, checked by C:\Users\qiaos\MMD\watch_board.py) are ignored here.
+HUMAN_DETECTOR = "human-detector"
+DOWNSCALED_PATH =r"C:\Users\qiaos\VLM\livingroom.jpg"
 #DOWNSCALED_PATH = r"C:\Users\qiaos\VLM\senior-sit-on-ground.jpg"
 DOWNSCALED_PATH_FALL = r"C:\Users\qiaos\VLM\livingroom.jpg"
 #DOWNSCALED_PATH_FALL = r"C:\Users\qiaos\VLM\samples\senior-sit-on-ground.jpg"
@@ -174,6 +178,9 @@ def analyze_from_file(path):
 @sio.on("snapshot")
 def on_snapshot(data):
     global last_accepted_at, busy_notice_printed
+
+    if not isinstance(data, dict) or data.get("name") != HUMAN_DETECTOR:
+        return   # another device's snapshot: not for the fall / pain analysis
 
     # Throttle to roughly one read every READ_INTERVAL_SEC, even though the
     # board pushes more often -- snapshots arriving too soon are skipped
