@@ -2,10 +2,13 @@
 #   C:\Users\qiaos\claude\education_agent\start_all.ps1          start everything, open the page
 #                                                                (asks for both boards' IPs;
 #                                                                 Enter keeps the last ones)
+#   C:\Users\qiaos\claude\education_agent\start_all.ps1 -home 192.168.1.3
+#                                                                start without mmd
 #   C:\Users\qiaos\claude\education_agent\start_all.ps1 -home 192.168.1.3 -mmd 192.168.1.4
-#                                                                start with these board IPs
+#                                                                start with mmd too
 #                                                                (-home: human detection board,
-#                                                                 -mmd: mmd pill-box camera board)
+#                                                                 -mmd: mmd pill-box camera board;
+#                                                                 mmd starts only when -mmd is given)
 #   C:\Users\qiaos\claude\education_agent\start_all.ps1 stop     stop everything
 #   C:\Users\qiaos\claude\education_agent\start_all.ps1 restart -Script watch_board.py
 #                                                                restart one script (window too)
@@ -55,11 +58,25 @@ function Get-BoardIp($label, $given, $file, $default) {
 function Get-Url($ip) { if ($ip -match ':\d+$') { "http://$ip" } else { "http://${ip}:7000" } }
 
 $HomeIp, $homeChanged = Get-BoardIp 'home: human detection board' $HomeIp '.home_board_ip' '192.168.1.219'
-$MmdIp, $mmdChanged = Get-BoardIp 'mmd: pill-box camera board' $MmdIp '.mmd_board_ip' '192.168.1.4'
 $HomeUrl = Get-Url $HomeIp
-$MmdUrl = Get-Url $MmdIp
 Write-Host "home (human detection) board: $HomeUrl"
-Write-Host "mmd (pill-box camera) board:  $MmdUrl"
+
+# mmd is optional: its server and watcher start only when an mmd board IP is given
+# (-mmd, or typed at the question below). Restarting an mmd script on its own uses the saved IP.
+$useMmd = $true
+if ($askIps -and -not $MmdIp) {
+    try { $MmdIp = (Read-Host 'mmd: pill-box camera board IP address (Enter = do not start mmd)').Trim() } catch { }
+}
+if ($askIps -and -not $MmdIp) { $useMmd = $false }
+if ($Action -eq 'start' -and -not $askIps -and -not $Script -and -not $MmdIp) { $useMmd = $false }
+if ($useMmd) {
+    $MmdIp, $mmdChanged = Get-BoardIp 'mmd: pill-box camera board' $MmdIp '.mmd_board_ip' '192.168.1.4'
+    $MmdUrl = Get-Url $MmdIp
+    Write-Host "mmd (pill-box camera) board:  $MmdUrl"
+} else {
+    $mmdChanged = $false; $MmdUrl = ''
+    Write-Host 'mmd: not started (no mmd board IP given)'
+}
 
 $dashboard = Join-Path $PSScriptRoot 'room_dashboard\dashboard.py'
 $vlm = 'C:\Users\qiaos\VLM'
@@ -81,6 +98,8 @@ $scripts = @($folders.Keys)
 if ($Script) {
     if (-not $folders.Contains($Script)) { Write-Host "ERROR unknown script '$Script'; use one of: $($scripts -join ', ')"; exit 1 }
     $scripts = @($Script)
+} elseif ($Action -eq 'start' -and -not $useMmd) {
+    $scripts = @($scripts | Where-Object { $folders[$_] -ne $mmd })   # no mmd server / watcher
 }
 
 function Get-Title($name) { if ($folders[$name] -eq $mmd) { "mmd $name" } else { $name } }

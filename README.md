@@ -25,14 +25,23 @@ There are **two camera boards**, each with its own IP address:
 | `-home` | **Home EverNest board** (human detection) | `human-detector` | the fall/pain analysis and the "help" detection |
 | `-mmd` | **mmd pill-box camera board** | `pill-box` | the pill-box watcher |
 
-`start_all.ps1` asks for both addresses, one after the other. Press **Enter** to keep the one
-shown in brackets (the last one used). You can also give them straight away:
+**mmd is optional:** its server and pill-box watcher start only when you give an mmd address.
+
+```powershell
+C:\Users\qiaos\claude\education_agent\start_all.ps1 -home 192.168.1.3
+```
+
+starts everything except mmd, and
 
 ```powershell
 C:\Users\qiaos\claude\education_agent\start_all.ps1 -home 192.168.1.3 -mmd 192.168.1.4
 ```
 
-Both are remembered for the next start and for `restart -Script …`. If you start with a new
+starts mmd too. With no addresses, `start_all.ps1` asks: first the home board's address
+(**Enter** keeps the one in brackets, the last one used), then the mmd board's (**Enter**
+means don't start mmd).
+
+The addresses are remembered for the next start and for `restart -Script …`. If you start with a new
 address for one board while its scripts are running, only that board's scripts are restarted.
 To find a board's address, look it up in your router's list of connected devices, or in the
 board's own Wi-Fi settings.
