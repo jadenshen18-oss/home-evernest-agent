@@ -140,13 +140,34 @@ function Stop-Script($name) {
         Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue
         Write-Host "OK stopped $name (pid $($p.ProcessId))"
     }
+    # Make sure it's really all gone before anything new starts: wait up to 5 s, then force
+    # whatever is left (a window or process that didn't exit), and say so.
+    $deadline = (Get-Date).AddSeconds(5)
+    while ((@(Get-ScriptWindow $name) + @(Get-ScriptProcess $name)).Count -and (Get-Date) -lt $deadline) {
+        Start-Sleep -Milliseconds 300
+    }
+    $left = @(Get-ScriptWindow $name) + @(Get-ScriptProcess $name)
+    foreach ($p in $left) {
+        taskkill /PID $p.ProcessId /T /F *> $null
+        Write-Host "WARN $name`: pid $($p.ProcessId) hadn't exited after 5 s; forced it closed"
+    }
+}
+
+function Show-ScriptWindows {
+    # One window per running script is expected; anything else would show up here.
+    $all = Get-CimInstance Win32_Process
+    $wins = @($all | Where-Object { $_.Name -eq 'powershell.exe' -and $_.CommandLine -like "*-NoExit*WindowTitle = '*" })
+    $titles = foreach ($w in $wins) { if ($w.CommandLine -match "WindowTitle = '([^']+)'") { $Matches[1] } }
+    Write-Host "Script windows open: $($wins.Count)$(if ($titles) { ' (' + ($titles -join ', ') + ')' })"
+    $dupes = @($titles | Group-Object | Where-Object { $_.Count -gt 1 } | ForEach-Object { $_.Name })
+    if ($dupes) { Write-Host "WARN more than one window for: $($dupes -join ', ')" }
 }
 
 function Start-Script($name) {
     if (Get-ScriptProcess $name) { Write-Host "OK $name already running"; return }
     # An old window whose script has ended (e.g. it crashed): close it rather than open another.
     foreach ($w in @(Get-ScriptWindow $name)) {
-        Stop-Process -Id $w.ProcessId -Force -ErrorAction SilentlyContinue
+        taskkill /PID $w.ProcessId /T /F *> $null
         Write-Host "OK closed an old $name window (its script had ended)"
     }
     $folder = $folders[$name]
@@ -161,9 +182,8 @@ function Start-Script($name) {
 
 if ($Action -in 'stop', 'restart') {
     foreach ($s in $scripts) { Stop-Script $s }
-    if (-not $Script -and $Action -eq 'stop') { python $dashboard stop; exit $LASTEXITCODE }
-    if ($Action -eq 'stop') { exit 0 }
-    Start-Sleep -Seconds 1
+    if (-not $Script -and $Action -eq 'stop') { python $dashboard stop; $code = $LASTEXITCODE; Show-ScriptWindows; exit $code }
+    if ($Action -eq 'stop') { Show-ScriptWindows; exit 0 }
 }
 
 # A board's IP changed since last time: its scripts already running still use the old
@@ -176,7 +196,6 @@ if ($Action -eq 'start') {
     if ($stale) {
         Write-Host "Board IP changed: restarting $($stale -join ', ')"
         foreach ($s in $stale) { Stop-Script $s }
-        Start-Sleep -Seconds 1
     }
 }
 
@@ -188,4 +207,5 @@ if (-not $Script) {
 
 # 2-5. Camera analysis, "help" detection, mmd server and pill-box watcher, each in a window left open.
 foreach ($s in $scripts) { Start-Script $s }
+Show-ScriptWindows
 if (-not $Script) { Write-Host 'Click the dashboard page once to turn the voice on.' }

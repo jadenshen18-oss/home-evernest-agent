@@ -2,7 +2,7 @@
 
 Everything runs locally except the assistant's conversation, which the server
 sends to ChatGPT (OpenAI) using the OPENAI_API_KEY environment variable, or else
-the key in C:\\Users\\qiaos\\VLM\\openai_key.txt (model: OPENAI_MODEL, default gpt-5-mini). Camera pictures are never sent.
+the key in C:\\Users\\qiaos\\VLM\\openai_key.txt (model: OPENAI_MODEL, default gpt-5.4-mini). Camera pictures are never sent.
 
 Usage:
     python room_dashboard/dashboard.py start [--port 8765] [--open] [--no-flm]
@@ -128,7 +128,8 @@ def say(kind, msg):
 
 # ---------- ChatGPT for conversation (the local Qwen is left to the camera analysis) ----------
 OPENAI_URL = "https://api.openai.com/v1/responses"
-DEFAULT_CHAT_MODEL = "gpt-5-mini"
+# gpt-5-mini was retired by OpenAI (2026-12: "has been deprecated", every chat failed with 502).
+DEFAULT_CHAT_MODEL = "gpt-5.4-mini"
 DEFAULT_KEY_FILE = r"C:\Users\qiaos\VLM\openai_key.txt"
 
 
