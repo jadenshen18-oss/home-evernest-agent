@@ -8,13 +8,13 @@ typed questions through ChatGPT using the room-visit data and a private knowledg
 | Part | What it does | Runs from |
 |---|---|---|
 | `dashboard.py` / `dashboard.ps1` | Web page server, and starts the Qwen model server (FastFlowLM) | this folder |
-| `human_detect_analyze.py` | `"human-detector"` snapshots from the board → Qwen → fall/pain alerts and live verdicts | `C:\Users\qiaos\VLM` (copy in `../vlm`) |
-| `help_detect_alert.py` | "help" keyword from the board → urgent help alert | `C:\Users\qiaos\VLM` (copy in `../vlm`) |
+| `human_detect_analyze.py` | Reads `http://<-home ip>:7000/snapshot` every 3 s → saves it as `livingroom.jpg` (the Living Room picture) → Qwen → fall/pain alerts and live verdicts | `C:\Users\qiaos\VLM` (copy in `../vlm`) |
+| `help_detect_alert.py` | "help" keyword from the **mmd board** (`-mmd`; not started without it) → urgent help alert | `C:\Users\qiaos\VLM` (copy in `../vlm`) |
 | mmd `server.py` + `watch_board.py` | `"pill-box"` snapshots from the board, one every 10 s → mmd model → missed-medicine warning and medicine view | `C:\Users\qiaos\MMD` (see its README) |
 
 ## Before you start
 
-- Both **camera boards** are powered on and on your Wi-Fi: the **Home EverNest board** (`human-detector` snapshots, for steps 2 and 3) and the **mmd pill-box board** (`pill-box` snapshots, for step 3b). `start_all.ps1` asks for each one's IP address (`-home` for the Home EverNest board, `-mmd` for the pill-box board).
+- Both **camera boards** are powered on and on your Wi-Fi: the **Home EverNest board** (its `/snapshot` picture, read every 3 s, for step 2) and the **mmd pill-box board** (`pill-box` snapshots and the "help" keyword, for steps 3 and 3b; optional). `start_all.ps1` asks for each one's IP address (`-home` for the Home EverNest board, `-mmd` for the pill-box board).
 - **FastFlowLM** is installed (`flm`) with the `qwen3vl-flash:4b` model.
 - Your **OpenAI key** is in `C:\Users\qiaos\VLM\openai_key.txt` (for ChatGPT answers).
 - `knowledge.md` (personal details for the assistant) is in this folder. It's kept out of git.
@@ -38,7 +38,7 @@ Wait for `OK dashboard started at http://127.0.0.1:8765/room_dashboard/` and `OK
 cd C:\Users\qiaos\VLM; python human_detect_analyze.py
 ```
 
-You should see `Connected to http://<board IP>:7000, waiting for detections...`.
+You should see `Getting snapshots from http://<board IP>:7000/snapshot`.
 
 **3. "Help" detection from the board.** In another new PowerShell window:
 
@@ -61,9 +61,8 @@ cd C:\Users\qiaos\MMD; python watch_board.py
 
 The watcher prints one line per checked snapshot, e.g.
 `Tuesday 21:00: compartment 2 (top right) has 2 pills left. 12 markers, 12 pills -> missed`.
-The board sends each snapshot as `{"name", "timestamp", "image"}`. Those named
-`"human-detector"` go only to step 2's Qwen analysis; those named `"pill-box"` go only to
-this watcher.
+The mmd board sends each snapshot as `{"name", "timestamp", "image"}`; this watcher checks
+those named `"pill-box"`. (Step 2 doesn't use these: it reads the home board's `/snapshot`.)
 Snapshots without the pill box are skipped. On a missed dose today, the avatar speaks the
 warning and the page switches to the medicine view: the checked photo with each compartment's
 weekday and pill count, plus the totals. While still missed, it repeats every 30 minutes.

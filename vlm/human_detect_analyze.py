@@ -6,20 +6,18 @@ import threading
 import time
 import urllib.request
 
-import socketio
 from openai import OpenAI
 
-# The camera board. start_all.ps1 -BoardIp sets BOARD_URL; run by hand, the default is used.
+# The human detection board. start_all.ps1 -home <ip> sets BOARD_URL; run by hand, the default is used.
 BOARD_URL = os.environ.get("BOARD_URL", "http://192.168.1.219:7000")
-# Snapshots arrive as {"name": ..., "timestamp": ..., "image": ...}. Only the human detector's
-# snapshots go to Qwen for fall / pain analysis; other devices' snapshots (e.g. a pill-box
-# camera, checked by C:\Users\qiaos\MMD\watch_board.py) are ignored here.
-HUMAN_DETECTOR = "human-detector"
+# Its latest camera picture (a JPEG). Read every READ_INTERVAL_SEC, saved as the Living Room
+# picture on the dashboard, and checked by Qwen for fall / pain.
+SNAPSHOT_URL = BOARD_URL + "/snapshot"
 DOWNSCALED_PATH =r"C:\Users\qiaos\VLM\livingroom.jpg"
 #DOWNSCALED_PATH = r"C:\Users\qiaos\VLM\senior-sit-on-ground.jpg"
 DOWNSCALED_PATH_FALL = r"C:\Users\qiaos\VLM\livingroom.jpg"
 #DOWNSCALED_PATH_FALL = r"C:\Users\qiaos\VLM\samples\senior-sit-on-ground.jpg"
-READ_INTERVAL_SEC = 3.0  # board pushes every ~3s; only act on one roughly every this many seconds
+READ_INTERVAL_SEC = 3.0  # read the board's latest snapshot this often
 VLM_MODEL = "qwen3vl-flash:4b"
 # Alerts go to the Home Ubicare Agent dashboard, where the avatar speaks them.
 DASHBOARD_ALERT_URL = "http://127.0.0.1:8765/api/alert"
@@ -66,14 +64,10 @@ client = OpenAI(
     api_key="not-needed-for-local"
 )
 
-sio = socketio.Client()
-
-# Guards against overlapping ollama.generate() calls: if a new snapshot
-# arrives while the previous one is still being analyzed, it's skipped
-# rather than queued, so results stay close to real-time instead of
-# backlogging further and further behind.
+# Guards against overlapping Qwen calls: if a new snapshot is read while the previous one
+# is still being analyzed, it is saved (so the picture stays live) but not analyzed, so
+# results stay close to real-time instead of backlogging further and further behind.
 busy_lock = threading.Lock()
-last_accepted_at = 0.0
 busy_notice_printed = False  # only print the "still analyzing" notice once per busy stretch, not per skipped frame
 
 def ask_vlm(image_bytes):
@@ -133,21 +127,8 @@ def send_status(verdict, answer, seconds):
         pass   # the dashboard isn't running; the result is still printed above
 
 
-@sio.event
-def connect():
-    print(f"Connected to {BOARD_URL}, waiting for detections...")
-
-
-@sio.event
-def disconnect():
-    print("Disconnected.")
-
-
 def analyze(raw_image_bytes, timestamp):
     try:
-        with open(DOWNSCALED_PATH, "wb") as f:
-            f.write(raw_image_bytes)
-
         vlm_start = time.time()
         result = ask_vlm(raw_image_bytes)
         vlm_delay = time.time() - vlm_start
@@ -177,46 +158,67 @@ def analyze_from_file(path):
     print(f"({vlm_delay:.2f}s) {classify(result) or 'No clear verdict'} | {' '.join(result.split())}")
 
 
-@sio.on("snapshot")
-def on_snapshot(data):
-    global last_accepted_at, busy_notice_printed
+# Talk to the board directly, never through a system proxy.
+_board = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
-    if not isinstance(data, dict) or data.get("name") != HUMAN_DETECTOR:
-        return   # another device's snapshot: not for the fall / pain analysis
 
-    # Throttle to roughly one read every READ_INTERVAL_SEC, even though the
-    # board pushes more often -- snapshots arriving too soon are skipped
-    # quietly, since this is routine pacing rather than a problem.
-    now = time.time()
-    if now - last_accepted_at < READ_INTERVAL_SEC:
-        return
+def read_snapshot():
+    """The board's latest picture (JPEG bytes)."""
+    with _board.open(SNAPSHOT_URL, timeout=5) as r:
+        data = r.read()
+    if not data.startswith(b"\xff\xd8"):
+        raise ValueError("the board's /snapshot didn't return a JPEG picture")
+    return data
 
-    # ollama.generate() can take well over the read interval (especially on
-    # CPU) -- running it directly in this handler would block the same
-    # thread that answers the websocket's ping/pong keepalives, risking a
-    # dropped connection. start_background_task hands it off so this
-    # handler returns immediately.
-    if not busy_lock.acquire(blocking=False):
-        if not busy_notice_printed:
-            print(f"[{data.get('timestamp')}] Still analyzing previous snapshot -- skipping until done")
-            busy_notice_printed = True
-        return
 
-    busy_notice_printed = False
-    last_accepted_at = now
-    sio.start_background_task(analyze, data["image"], data.get("timestamp"))
+def save_snapshot(image_bytes):
+    # Written whole, then swapped in, so the dashboard never shows half a picture.
+    tmp = DOWNSCALED_PATH + ".tmp"
+    with open(tmp, "wb") as f:
+        f.write(image_bytes)
+    os.replace(tmp, DOWNSCALED_PATH)
+
+
+def watch_board():
+    """Every READ_INTERVAL_SEC: read the board's latest snapshot, save it as the Living Room
+    picture, and hand it to Qwen unless Qwen is still busy with the previous one."""
+    global busy_notice_printed
+    print(f"Reading {SNAPSHOT_URL} every {READ_INTERVAL_SEC:.0f} s...")
+    reachable = None
+    while True:
+        started = time.time()
+        timestamp = time.strftime("%H:%M:%S")
+        try:
+            image = read_snapshot()
+            save_snapshot(image)
+            if reachable is not True:
+                print(f"[{timestamp}] Getting snapshots from {SNAPSHOT_URL}")
+                reachable = True
+            if busy_lock.acquire(blocking=False):
+                busy_notice_printed = False
+                threading.Thread(target=analyze, args=(image, timestamp), daemon=True).start()
+            elif not busy_notice_printed:
+                print(f"[{timestamp}] Still analyzing previous snapshot -- skipping until done")
+                busy_notice_printed = True
+        except (OSError, ValueError) as e:
+            if reachable is not False:   # say it once per outage, not every 3 s
+                print(f"[{timestamp}] Can't read {SNAPSHOT_URL}: {e} -- retrying every {READ_INTERVAL_SEC:.0f} s")
+                reachable = False
+        time.sleep(max(0.0, READ_INTERVAL_SEC - (time.time() - started)))
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "-n", action="store_true",
-        help="Analyze the local image at DOWNSCALED_PATH_FALL instead of connecting to the board, then exit"
+        help="Analyze the local image at DOWNSCALED_PATH_FALL instead of reading the board, then exit"
     )
     args = parser.parse_args()
 
     if args.n:
         analyze_from_file(DOWNSCALED_PATH_FALL)
     else:
-        sio.connect(BOARD_URL)
-        sio.wait()
+        try:
+            watch_board()
+        except KeyboardInterrupt:
+            pass

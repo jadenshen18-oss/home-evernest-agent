@@ -20,29 +20,32 @@ C:\Users\qiaos\claude\education_agent\start_all.ps1
 
 There are **two camera boards**, each with its own IP address:
 
-| Input | Board | Sends snapshots named | Used by |
+| Input | Board | Sends | Used by |
 |---|---|---|---|
-| `-home` | **Home EverNest board** (human detection) | `human-detector` | the fall/pain analysis and the "help" detection |
-| `-mmd` | **mmd pill-box camera board** | `pill-box` | the pill-box watcher |
+| `-home` | **Home EverNest board** (human detection) | its latest picture at `http://<ip>:7000/snapshot` (read every 3 s) | the Living Room picture and the fall/pain analysis |
+| `-mmd` | **mmd pill-box camera board** | `pill-box` snapshots, "help" keyword | the pill-box watcher and the "help" detection |
 
-**mmd is optional:** its server and pill-box watcher start only when you give an mmd address.
+**The mmd board is optional.** The mmd server, the pill-box watcher and the "help" detection
+start only when you give an mmd address.
 
 ```powershell
 C:\Users\qiaos\claude\education_agent\start_all.ps1 -home 192.168.1.3
 ```
 
-starts everything except mmd, and
+starts the dashboard, Qwen and the fall/pain analysis only, and
 
 ```powershell
 C:\Users\qiaos\claude\education_agent\start_all.ps1 -home 192.168.1.3 -mmd 192.168.1.4
 ```
 
-starts mmd too. With no addresses, `start_all.ps1` asks: first the home board's address
-(**Enter** keeps the one in brackets, the last one used), then the mmd board's (**Enter**
-means don't start mmd).
+also starts mmd and the "help" detection. With no addresses, `start_all.ps1` asks: first
+the home board's address (**Enter** keeps the one in brackets, the last one used), then the
+mmd board's (**Enter** means don't start mmd or the "help" detection).
 
-The addresses are remembered for the next start and for `restart -Script …`. If you start with a new
-address for one board while its scripts are running, only that board's scripts are restarted.
+The addresses are remembered for the next start and for `restart -Script …`. The mmd address
+is only kept while mmd is in use: starting without `-mmd` forgets it, and there's no default
+mmd address. If you start with a new address for one board while its scripts are running,
+only that board's scripts are restarted.
 To find a board's address, look it up in your router's list of connected devices, or in the
 board's own Wi-Fi settings.
 
@@ -102,7 +105,7 @@ Open a **new** PowerShell window, run the command below, and **leave the window 
 cd C:\Users\qiaos\VLM; python human_detect_analyze.py
 ```
 
-- It should print `Connected to http://<board IP>:7000, waiting for detections...`
+- It should print `Getting snapshots from http://<board IP>:7000/snapshot`, then one line per analysed picture.
 - Then one line every few seconds, for example `(3.2s) All Good | OK`.
 - It needs step 1's model server, so always start step 1 first.
 
