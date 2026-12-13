@@ -14,7 +14,7 @@ typed questions through ChatGPT using the room-visit data and a private knowledg
 
 ## Before you start
 
-- The **camera board (Uno Q)** is powered on and on your Wi-Fi at `192.168.1.219`.
+- Both **camera boards** are powered on and on your Wi-Fi: the **Home EverNest board** (`human-detector` snapshots, for steps 2 and 3) and the **mmd pill-box board** (`pill-box` snapshots, for step 3b). `start_all.ps1` asks for each one's IP address (`-home` for the Home EverNest board, `-mmd` for the pill-box board).
 - **FastFlowLM** is installed (`flm`) with the `qwen3vl-flash:4b` model.
 - Your **OpenAI key** is in `C:\Users\qiaos\VLM\openai_key.txt` (for ChatGPT answers).
 - `knowledge.md` (personal details for the assistant) is in this folder. It's kept out of git.
@@ -38,7 +38,7 @@ Wait for `OK dashboard started at http://127.0.0.1:8765/room_dashboard/` and `OK
 cd C:\Users\qiaos\VLM; python human_detect_analyze.py
 ```
 
-You should see `Connected to http://192.168.1.219:7000, waiting for detections...`.
+You should see `Connected to http://<board IP>:7000, waiting for detections...`.
 
 **3. "Help" detection from the board.** In another new PowerShell window:
 
@@ -121,7 +121,7 @@ C:\Users\qiaos\claude\education_agent\room_dashboard\dashboard.ps1 stop
 | Problem | Fix |
 |---|---|
 | "running scripts is disabled" | Use `python C:\Users\qiaos\claude\education_agent\room_dashboard\dashboard.py start --open` (and `stop` / `status`) |
-| Step 2 or 3 can't connect to 192.168.1.219 | The board is off or not on Wi-Fi; turn it on, then run the step again |
+| A script can't connect to its board | That board is off or not on Wi-Fi, or its IP address changed: turn it on, check its address, then run `start_all.ps1` and type the new address (or `-home` / `-mmd`) |
 | Banner shows but no voice | Click the page once (yellow bar); check the Chrome tab isn't muted |
 | No "Qwen:" line, or "no new result" | Step 2's window must be running; check it for errors |
 | EverNest can't reach ChatGPT | Check the internet connection and `openai_key.txt` |

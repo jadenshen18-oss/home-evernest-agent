@@ -1,10 +1,12 @@
 import json
+import os
 import time
 import urllib.request
 
 import socketio
 
-BOARD_URL = "http://192.168.1.219:7000"
+# The camera board. start_all.ps1 -BoardIp sets BOARD_URL; run by hand, the default is used.
+BOARD_URL = os.environ.get("BOARD_URL", "http://192.168.1.219:7000")
 ALERT_MESSAGE = "Alert, Mrs Janet Smith Needs help immediately in the bedroom, texted XXXXXXXXXX twice"
 # Alerts go to the Home EverNest Agent dashboard, where the avatar speaks them.
 DASHBOARD_ALERT_URL = "http://127.0.0.1:8765/api/alert"

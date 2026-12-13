@@ -1,4 +1,4 @@
-__pycache__/
+﻿__pycache__/
 *.pyc
 
 # Face landmark model, downloaded on setup (used by room_dashboard/prepare_portrait.py)
@@ -12,3 +12,5 @@ room_dashboard/.flm.log
 
 # Personal details (address, phone numbers) for the assistant - stays on this computer
 room_dashboard/knowledge.md
+.home_board_ip
+.mmd_board_ip

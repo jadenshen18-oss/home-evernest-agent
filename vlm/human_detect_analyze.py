@@ -1,4 +1,5 @@
 import argparse
+import os
 import base64
 import json
 import threading
@@ -8,7 +9,8 @@ import urllib.request
 import socketio
 from openai import OpenAI
 
-BOARD_URL = "http://192.168.1.219:7000"
+# The camera board. start_all.ps1 -BoardIp sets BOARD_URL; run by hand, the default is used.
+BOARD_URL = os.environ.get("BOARD_URL", "http://192.168.1.219:7000")
 # Snapshots arrive as {"name": ..., "timestamp": ..., "image": ...}. Only the human detector's
 # snapshots go to Qwen for fall / pain analysis; other devices' snapshots (e.g. a pill-box
 # camera, checked by C:\Users\qiaos\MMD\watch_board.py) are ignored here.

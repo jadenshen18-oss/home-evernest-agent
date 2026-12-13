@@ -1,16 +1,65 @@
 # Start (or stop) the whole Home EverNest Agent with one command:
 #   C:\Users\qiaos\claude\education_agent\start_all.ps1          start everything, open the page
+#                                                                (asks for both boards' IPs;
+#                                                                 Enter keeps the last ones)
+#   C:\Users\qiaos\claude\education_agent\start_all.ps1 -home 192.168.1.3 -mmd 192.168.1.4
+#                                                                start with these board IPs
+#                                                                (-home: human detection board,
+#                                                                 -mmd: mmd pill-box camera board)
 #   C:\Users\qiaos\claude\education_agent\start_all.ps1 stop     stop everything
 #   C:\Users\qiaos\claude\education_agent\start_all.ps1 restart -Script watch_board.py
 #                                                                restart one script (window too)
+# Two camera boards:
+#   -home: human detection board ("human-detector" snapshots): human_detect_analyze.py, help_detect_alert.py
+#   -mmd:  mmd pill-box camera board ("pill-box" snapshots):  watch_board.py
+# Their IPs are remembered (.home_board_ip / .mmd_board_ip next to this script) for later
+# starts and restarts.
 # Starts the dashboard and the Qwen model server, then the camera analysis, the "help"
 # detection, and the pill-box check (mmd server + watcher), each in its own PowerShell window
 # (close a window to stop that script).
 # Stopping a script also closes its window, and starting one first closes an old window whose
 # script has ended (e.g. after a crash), so windows don't pile up.
 # Anything already running is left as it is, so running this twice is harmless.
-param([ValidateSet('start', 'stop', 'restart')][string]$Action = 'start',
-      [string]$Script = '')   # only this script (e.g. watch_board.py); the dashboard is left alone
+# -home / -mmd are short names for -HomeIp / -MmdIp ($HOME is taken by PowerShell itself).
+# A port can be added (192.168.1.4:7000); otherwise 7000 is used.
+param([string]$Action = 'start',   # start, stop or restart
+      [string]$Script = '',        # only this script (e.g. watch_board.py); the dashboard is left alone
+      [Alias('home')][string]$HomeIp = '',   # human detection board ("human-detector"), e.g. 192.168.1.3
+      [Alias('mmd')][string]$MmdIp = '')     # mmd pill-box camera board ("pill-box"), e.g. 192.168.1.4
+
+if ($Action -notin 'start', 'stop', 'restart') {
+    Write-Host "ERROR unknown command '$Action'; use start, stop or restart (board IPs go in -home / -mmd)"; exit 1
+}
+
+# ---- the two camera boards' addresses ---------------------------------------------------
+$ipPattern = '^(\d{1,3}\.){3}\d{1,3}(:\d{1,5})?$'
+$askIps = $Action -eq 'start' -and -not $Script     # a full start asks; restarts reuse the saved IPs
+
+function Get-BoardIp($label, $given, $file, $default) {
+    # Returns @(ip, changed). Given > typed in > remembered > default; the result is remembered.
+    $path = Join-Path $PSScriptRoot $file
+    $saved = if (Test-Path $path) { (Get-Content $path -Raw).Trim() } else { '' }
+    if (-not $saved) { $saved = $default }
+    $ip = $given
+    if (-not $ip -and $askIps) {
+        try { $ip = (Read-Host "$label IP address [$saved]").Trim() } catch { }   # can't ask: use saved
+    }
+    if (-not $ip) { $ip = $saved }
+    if ($ip -notmatch $ipPattern -or ($ip.Split(':')[0].Split('.') | Where-Object { [int]$_ -gt 255 })) {
+        Write-Host "ERROR $label`: '$ip' isn't an IP address like 192.168.1.4"; exit 1
+    }
+    $ip = $ip -replace ':7000$', ''          # 7000 is the default port: same board either way
+    Set-Content -Path $path -Value $ip -Encoding ascii
+    return @($ip, ($ip -ne $saved))
+}
+function Get-Url($ip) { if ($ip -match ':\d+$') { "http://$ip" } else { "http://${ip}:7000" } }
+
+$HomeIp, $homeChanged = Get-BoardIp 'home: human detection board' $HomeIp '.home_board_ip' '192.168.1.219'
+$MmdIp, $mmdChanged = Get-BoardIp 'mmd: pill-box camera board' $MmdIp '.mmd_board_ip' '192.168.1.4'
+$HomeUrl = Get-Url $HomeIp
+$MmdUrl = Get-Url $MmdIp
+Write-Host "home (human detection) board: $HomeUrl"
+Write-Host "mmd (pill-box camera) board:  $MmdUrl"
 
 $dashboard = Join-Path $PSScriptRoot 'room_dashboard\dashboard.py'
 $vlm = 'C:\Users\qiaos\VLM'
@@ -21,6 +70,12 @@ $folders = [ordered]@{
     'help_detect_alert.py'    = $vlm
     'server.py'               = $mmd   # mmd marker/pill model, http://127.0.0.1:8000
     'watch_board.py'          = $mmd   # pill box: checks a board snapshot every 10 s
+}
+# The scripts that connect to a camera board, and which one (they get its address as BOARD_URL).
+$homeScripts = 'human_detect_analyze.py', 'help_detect_alert.py'
+$mmdScripts = @('watch_board.py')
+function Get-ScriptBoardUrl($name) {
+    if ($name -in $homeScripts) { $HomeUrl } elseif ($name -in $mmdScripts) { $MmdUrl } else { '' }
 }
 $scripts = @($folders.Keys)
 if ($Script) {
@@ -67,8 +122,11 @@ function Start-Script($name) {
     $folder = $folders[$name]
     $target = if ($folder -eq $mmd) { "$mmd\$name" } else { $name }
     $title = Get-Title $name
-    Start-Process powershell -WorkingDirectory $folder -ArgumentList '-NoExit', '-Command', "`$host.UI.RawUI.WindowTitle = '$title'; python -u $target"
-    Write-Host "OK started $title in a new window"
+    # BOARD_URL tells the script which camera board to connect to (only the board scripts use it).
+    $url = Get-ScriptBoardUrl $name
+    Start-Process powershell -WorkingDirectory $folder -ArgumentList '-NoExit', '-Command', "`$env:BOARD_URL = '$url'; `$host.UI.RawUI.WindowTitle = '$title'; python -u $target"
+    $where = if ($url) { " (board $url)" } else { '' }
+    Write-Host "OK started $title in a new window$where"
 }
 
 if ($Action -in 'stop', 'restart') {
@@ -76,6 +134,20 @@ if ($Action -in 'stop', 'restart') {
     if (-not $Script -and $Action -eq 'stop') { python $dashboard stop; exit $LASTEXITCODE }
     if ($Action -eq 'stop') { exit 0 }
     Start-Sleep -Seconds 1
+}
+
+# A board's IP changed since last time: its scripts already running still use the old
+# address, so restart them with the new one (the other board's scripts are left alone).
+if ($Action -eq 'start') {
+    $moved = @()
+    if ($homeChanged) { $moved += $homeScripts }
+    if ($mmdChanged) { $moved += $mmdScripts }
+    $stale = @($scripts | Where-Object { $_ -in $moved -and (Get-ScriptProcess $_) })
+    if ($stale) {
+        Write-Host "Board IP changed: restarting $($stale -join ', ')"
+        foreach ($s in $stale) { Stop-Script $s }
+        Start-Sleep -Seconds 1
+    }
 }
 
 # 1. Dashboard + Qwen model server (waits until Qwen is loaded, up to about a minute).

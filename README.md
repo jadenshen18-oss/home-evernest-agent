@@ -18,6 +18,25 @@ Nothing starts by itself after a restart.
 C:\Users\qiaos\claude\education_agent\start_all.ps1
 ```
 
+There are **two camera boards**, each with its own IP address:
+
+| Input | Board | Sends snapshots named | Used by |
+|---|---|---|---|
+| `-home` | **Home EverNest board** (human detection) | `human-detector` | the fall/pain analysis and the "help" detection |
+| `-mmd` | **mmd pill-box camera board** | `pill-box` | the pill-box watcher |
+
+`start_all.ps1` asks for both addresses, one after the other. Press **Enter** to keep the one
+shown in brackets (the last one used). You can also give them straight away:
+
+```powershell
+C:\Users\qiaos\claude\education_agent\start_all.ps1 -home 192.168.1.3 -mmd 192.168.1.4
+```
+
+Both are remembered for the next start and for `restart -Script …`. If you start with a new
+address for one board while its scripts are running, only that board's scripts are restarted.
+To find a board's address, look it up in your router's list of connected devices, or in the
+board's own Wi-Fi settings.
+
 It starts the dashboard and Qwen (steps 1–3 below), with the two camera scripts and the mmd pill-box check
 (`C:\Users\qiaos\MMD`: `server.py` and `watch_board.py`) in their own windows, and
 opens the page. Then click the page once (step 4). To stop everything, run `start_all.ps1 stop`.
@@ -39,7 +58,10 @@ The steps below do the same thing by hand, in order, in **PowerShell**.
 
 ### 0. Before you start
 
-- The **camera board (Uno Q)** is powered on and connected to your Wi-Fi at `192.168.1.219`.
+- Both **camera boards** (the Home EverNest board and the mmd pill-box board) are powered on
+  and connected to your Wi-Fi. Note each one's IP address: `start_all.ps1` asks for them.
+  Started by hand (steps 2 and 3), the scripts use `192.168.1.219` unless you first run
+  `$env:BOARD_URL = "http://<Home EverNest board IP>:7000"` in that window.
 - **FastFlowLM** is installed (the `flm` command) with the `qwen3vl-flash:4b` model.
 - Your **OpenAI key** is in `C:\Users\qiaos\VLM\openai_key.txt` (used for ChatGPT answers).
 - `room_dashboard\knowledge.md` (personal details for the assistant) is on this PC. It is kept out of git.
@@ -71,7 +93,7 @@ Open a **new** PowerShell window, run the command below, and **leave the window 
 cd C:\Users\qiaos\VLM; python human_detect_analyze.py
 ```
 
-- It should print `Connected to http://192.168.1.219:7000, waiting for detections...`
+- It should print `Connected to http://<board IP>:7000, waiting for detections...`
 - Then one line every few seconds, for example `(3.2s) All Good | OK`.
 - It needs step 1's model server, so always start step 1 first.
 
@@ -83,7 +105,7 @@ Open **another new** PowerShell window, run the command below, and leave it open
 cd C:\Users\qiaos\VLM; python help_detect_alert.py
 ```
 
-- It should print `Connected to http://192.168.1.219:7000, waiting for 'help' keyword detections...`
+- It should print `Connected to http://<board IP>:7000, waiting for 'help' keyword detections...`
 
 ### 4. Open the dashboard and turn the voice on
 
@@ -118,7 +140,7 @@ C:\Users\qiaos\claude\education_agent\room_dashboard\dashboard.ps1 stop
 | Problem | What to do |
 |---|---|
 | "running scripts is disabled" | Use the `python ...\dashboard.py start --open` command from step 1 (and `stop` / `status` the same way) |
-| Step 2 or 3 can't connect to `192.168.1.219` | The board is off or not on Wi-Fi: turn it on, wait for it to join Wi-Fi, then run the step again |
+| A script can't connect to its board | That board is off or not on Wi-Fi, or its IP address changed: turn it on, check its address, then run `start_all.ps1` and type the new address (or `-home` / `-mmd`) |
 | The red banner shows but there's no voice | Click the page once (yellow bar); make sure the Chrome tab isn't muted |
 | No "Qwen:" line, or "no new result" | Step 2's window must be running; look in it for errors |
 | EverNest says it can't reach ChatGPT | Check the internet connection and `C:\Users\qiaos\VLM\openai_key.txt` |
