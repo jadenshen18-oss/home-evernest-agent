@@ -123,7 +123,14 @@
     $("med-doses").innerHTML = (d.lines || []).map(l => `<li>${escHtml(l)}</li>`).join("");
     $("med-img").src = `/snapshots/mmd_check.jpg?t=${Date.now()}`;
     showPanel(med);
+    // After MED_VIEW_MS, go back to the camera views by itself (a new warning starts the minute
+    // again; "Back to cameras" still works any time). Only if the medicine view is still showing.
+    clearTimeout(medViewTimer);
+    medViewTimer = setTimeout(() => { if (!med.hidden) showCameras(); }, MED_VIEW_MS);
   });
+  const MED_VIEW_MS = 60 * 1000;   // how long the missed-medicine view stays up: one minute
+  let medViewTimer = null;
+  $("med-close").addEventListener("click", () => clearTimeout(medViewTimer));
 
   // "Check medicine again" (home page, under Clear / Record): the pill-box watcher checks its
   // next snapshot at once instead of waiting up to 30 minutes; a still-missed dose is announced

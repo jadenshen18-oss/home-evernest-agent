@@ -65,7 +65,9 @@ The mmd board sends each snapshot as `{"name", "timestamp", "image"}`; this watc
 those named `"pill-box"`. (Step 2 doesn't use these: it reads the home board's `/snapshot`.)
 Snapshots without the pill box are skipped. On a missed dose today, the avatar speaks the
 warning and the page switches to the medicine view: the checked photo with each compartment's
-weekday and pill count, plus the totals. While still missed, it repeats every 30 minutes.
+weekday and pill count, plus the totals. The medicine view stays up for one minute, then the
+page goes back to the camera view by itself (**Back to cameras** returns sooner). While still
+missed, it repeats every 30 minutes.
 **💊 Check medicine again** on the home page (under Clear / Record) skips that wait. It waits
 for the next pill-box snapshot (within about 10 s), checks it at once, and announces a
 still-missed dose again. The result shows under the button, e.g. "✓ Medicine taken: no
