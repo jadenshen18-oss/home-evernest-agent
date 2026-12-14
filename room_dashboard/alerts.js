@@ -10,7 +10,9 @@
 // someone presses Silence: then that alert is shown quietly (not spoken, no
 // flashing) for SILENCE_MS. Alerts from before the page opened are never
 // replayed, and an alert being spoken is never cut off by the next one: an
-// alert that arrives while one is being spoken is dropped, not saved for later.
+// alert that arrives while one is being spoken waits and is said right after it.
+// The browser blocks speech until the page is clicked once; alerts that come before
+// that click wait and are said right after it (the 30 s rule only counts alerts really said).
 
 (() => {
   const POLL_MS = 1000, REPEAT_MS = 30 * 1000, SILENCE_MS = 10 * 60 * 1000;
@@ -31,11 +33,37 @@
   const clock = t => new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
   // Browsers only allow speech after the user has interacted with the page once.
+  const canSpeak = () => !navigator.userActivation || navigator.userActivation.hasBeenActive;
   function updateHint() {
-    const ok = !navigator.userActivation || navigator.userActivation.hasBeenActive;
-    hint.hidden = ok;
+    hint.hidden = canSpeak();
+    // The first click lets the page speak: say what has been waiting (see "waiting" below).
+    if (canSpeak()) setTimeout(sayNext, 0);
   }
   ["pointerdown", "keydown"].forEach(ev => window.addEventListener(ev, updateHint, { passive: true }));
+
+  // Alerts waiting to be spoken: ones that came while another alert was being said, or before
+  // the page was allowed to speak. Each is said in turn, never dropped. A camera alert keeps
+  // only the newest one and still follows the 30 s rule when its turn comes.
+  let waiting = [];
+  function enqueue(alert) {
+    waiting = waiting.filter(a => a.message !== alert.message && !(isCamera(alert) && isCamera(a)));
+    waiting.push(alert);
+    if (waiting.length > 5) waiting.shift();
+  }
+  // An alert is still being said (a long one may run past the rough estimate). A chat answer
+  // being spoken doesn't count: an alert interrupts it, as before.
+  function busy() {
+    const now = Date.now();
+    return now < speakingAlertUntil || (now < speakingAlertUntil + 30 * 1000 && window.avatar.isTalking());
+  }
+  function sayNext() {
+    if (!waiting.length || !isSpeaker || !window.avatar || !canSpeak() || busy()) return;
+    const alert = waiting.shift();
+    if (!alert.urgent && Date.now() < (silencedUntil.get(alert.message) || 0)) return sayNext();
+    if (isCamera(alert) && Date.now() - cameraSpokenAt < REPEAT_MS) return sayNext();
+    say(alert);
+  }
+  const isCamera = a => !a.urgent && a.kind !== "medicine";
 
   function handle(alert) {
     const now = Date.now();
@@ -53,18 +81,19 @@
     if (silenced || alert.speak === false || !isSpeaker) return;   // acknowledged, told not to speak, or another page speaks
     // A missed-medicine warning (kind "medicine", from the pill-box watcher, at most hourly) is
     // always spoken; the 30 s rule is only for the frequent camera (fall / pain) alerts.
-    const medicine = alert.kind === "medicine";
-    const tooSoon = !alert.urgent && !medicine && now - cameraSpokenAt < REPEAT_MS;   // a camera alert was said under 30 s ago
+    const tooSoon = isCamera(alert) && now - cameraSpokenAt < REPEAT_MS;   // a camera alert was said under 30 s ago
     if (tooSoon || !window.avatar) return;
-    if (now < speakingAlertUntil) return;   // something is being said: drop this one, never saved to say later
-    say(alert);
+    // Not allowed to speak yet (no click since the page loaded), or something is being said:
+    // keep it and say it as soon as possible.
+    enqueue(alert);
+    sayNext();
   }
 
   function say(alert) {
     const now = Date.now();
     // rough guard so the next alert doesn't cut this one off (about 15 characters a second)
     speakingAlertUntil = now + Math.max(2500, alert.message.length * 70);
-    if (!alert.urgent && alert.kind !== "medicine") cameraSpokenAt = now;
+    if (isCamera(alert)) cameraSpokenAt = now;   // only counted once it's really said
     window.avatar.speak(alert.message);
   }
 
@@ -106,6 +135,7 @@
         }
       }
     } catch (e) { /* dashboard server restarting; try again next tick */ }
+    sayNext();   // the alert being said has ended: say the next waiting one
     setTimeout(poll, POLL_MS);
   }
 
@@ -113,6 +143,7 @@
   document.getElementById("alert-close").addEventListener("click", () => {
     const message = text.textContent;
     silencedUntil.set(message, Date.now() + SILENCE_MS);
+    waiting = waiting.filter(a => a.message !== message);
     if (Date.now() < speakingAlertUntil && window.avatar) { window.avatar.stop(); speakingAlertUntil = 0; }
     if (window.snapshots) window.snapshots.setHelp(false);   // back to the live Bedroom picture
     banner.hidden = true;
