@@ -9,9 +9,9 @@ and the web.
 - [room_dashboard/](room_dashboard/README.md): the dashboard (more detail on using it)
 - [vlm/](vlm/): the camera analysis and "help" detection scripts that feed it
 - [data/](data/): room visit data and the scripts that generate it
-- **mmd** (the pill-box medicine monitor) lives in its own project, `C:\Users\qiaos\MMD`
-  ([jadenshen18-oss/mmd](https://github.com/jadenshen18-oss/mmd)); `start_all.ps1` starts it
-  together with the rest.
+- [mmd/](mmd/README.md): the pill-box medicine monitor (marker and pill detection, missed-medicine
+  check). The copies that run live in `C:\Users\qiaos\MMD`; `start_all.ps1` starts them
+  together with the rest. The model weights and the Roboflow key are not in git: see the mmd README.
 
 ## What it does
 
