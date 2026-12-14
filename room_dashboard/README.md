@@ -17,7 +17,7 @@ typed questions through ChatGPT using the room-visit data and a private knowledg
 - Both **camera boards** are powered on and on your Wi-Fi: the **Home EverNest board** (its `/snapshot` picture, read every 3 s, for step 2) and the **mmd pill-box board** (`pill-box` snapshots and the "help" keyword, for steps 3 and 3b; optional). `start_all.ps1` asks for each one's IP address (`-home` for the Home EverNest board, `-mmd` for the pill-box board).
 - **FastFlowLM** is installed (`flm`) with the `qwen3vl-flash:4b` model.
 - Your **OpenAI key** is in `C:\Users\qiaos\VLM\openai_key.txt` (for ChatGPT answers).
-- `knowledge.md` (personal details for the assistant) is in this folder. It's kept out of git.
+- `knowledge.md` in this folder holds the made-up household details the assistant answers from. Edit it to match your own.
 - Your speakers are on.
 
 ## Start it (after a restart)

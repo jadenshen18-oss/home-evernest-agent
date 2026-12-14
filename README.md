@@ -97,7 +97,7 @@ The steps below do the same as `start_all.ps1`, in order, in **PowerShell**.
   IP addresses.
 - **FastFlowLM** is installed (the `flm` command) with the `qwen3vl-flash:4b` model.
 - Your **OpenAI key** is in `C:\Users\qiaos\VLM\openai_key.txt` (used for ChatGPT answers).
-- `room_dashboard\knowledge.md` (personal details for the assistant) is on this PC. It is kept out of git.
+- `room_dashboard\knowledge.md` holds the made-up household details the assistant answers from (address, doctor, family). Edit it to match your own.
 - For the medicine check: the mmd project is set up in `C:\Users\qiaos\MMD` (its README
   explains the model and the Roboflow key).
 - Your speakers are on and not muted.

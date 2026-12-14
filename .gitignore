@@ -10,7 +10,5 @@ room_dashboard/.server.log
 room_dashboard/.runtime.json
 room_dashboard/.flm.log
 
-# Personal details (address, phone numbers) for the assistant - stays on this computer
-room_dashboard/knowledge.md
 .home_board_ip
 .mmd_board_ip
