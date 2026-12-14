@@ -8,5 +8,3 @@ that actually run live in `C:\Users\qiaos\VLM`, next to the room pictures they w
   saves the frame as `livingroom.jpg`, and sends alerts and each verdict to the dashboard.
 - `help_detect_alert.py`: listens to the board for the "help" keyword and sends an
   urgent help alert to the dashboard.
-
-The phone number in the alert messages is replaced with `XXXXXXXXXX` here.

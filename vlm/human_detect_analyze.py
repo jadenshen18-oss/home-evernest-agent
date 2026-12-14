@@ -138,9 +138,9 @@ def analyze(raw_image_bytes, timestamp):
         send_status(verdict or "No clear verdict", result, vlm_delay)
 
         if verdict == "In pain":
-            send_alert("Alert, Mister Williams Smith is in pain. Texted XXXXXXXXXX with an image")
+            send_alert("Alert, Mister Williams Smith is in pain. Texted 18008764535 with an image")
         elif verdict == "Fall":
-            send_alert("Alert, Mister Williams Smith falls, Texted XXXXXXXXXX with an image")
+            send_alert("Alert, Mister Williams Smith falls, Texted 18008764535 with an image")
     except Exception as e:
         print(f"[{timestamp}] Analysis failed: {e!r}")
     finally:
