@@ -123,7 +123,7 @@
   // Bedroom help picture and is spoken, every time (Silence stops the current one only).
   // (The microphone is ignored while the avatar talks, so its own alert can't set this off.)
   const HELP_WORD = /\bhelp\b/i;
-  const HELP_MESSAGE = "Alert, Mister Williams Smith Needs help immediately in the bedroom, texted 6192416142 twice";
+  const HELP_MESSAGE = "Alert, Mister Williams Smith Needs help immediately in the bedroom, texted 18008764535 twice";
   window.isHelpCall = text => HELP_WORD.test(text || "");
   // The alarm starts on this page at once (banner, flashing, speech), and the server is told so
   // other open pages show it too; the nonce lets this page skip it when its poll brings it back.
