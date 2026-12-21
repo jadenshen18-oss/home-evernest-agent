@@ -113,7 +113,7 @@ C:\Users\qiaos\claude\education_agent\room_dashboard\dashboard.ps1 stop
   **中文 Mandarin** shows what was said with its Mandarin translation and speaks it (sent to OpenAI; nothing is kept).
 - **Clear** empties the text box; **🎙 Record** records your voice and plays it back (kept in the page only).
 - **Silence** on the red banner stops the current alert and mutes that fall, pain or medicine message for 1 minute (the banner says until when). A call for help is always spoken.
-- Camera alerts within 30 s of the previous spoken one are shown but not spoken; help alerts are always spoken.
+- Camera (fall / pain) alerts within 1 minute of the previous spoken one are shown but not spoken (the banner says until when); help alerts are always spoken.
 - Voice input (speech-to-text) is off. To turn it back on, set `VOICE_INPUT = True` in `dashboard.py`
   (Whisper has to be downloaded again).
 

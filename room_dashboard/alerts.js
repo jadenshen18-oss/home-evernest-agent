@@ -3,7 +3,7 @@
 // newest alert in a red banner, and has the avatar speak it.
 //
 // A camera alert (fall or pain) is shown every time, but spoken only if no camera alert
-// was spoken in the last REPEAT_MS (30 s); one within 30 s of the previous one is
+// was spoken in the last REPEAT_MS (1 minute, counted from the end of the speech); one within it is
 // skipped. Nothing is ever replayed on a timer, so an event that stops is not repeated.
 // Urgent alerts (a call for help) flash the Bedroom help picture every
 // time, and are spoken every time the sender allows ("speak": false = don't), until
@@ -12,10 +12,10 @@
 // replayed, and an alert being spoken is never cut off by the next one: an
 // alert that arrives while one is being spoken waits and is said right after it.
 // The browser blocks speech until the page is clicked once; alerts that come before
-// that click wait and are said right after it (the 30 s rule only counts alerts really said).
+// that click wait and are said right after it (the 1-minute rule only counts alerts really said).
 
 (() => {
-  const POLL_MS = 1000, REPEAT_MS = 30 * 1000, SILENCE_MS = 60 * 1000;
+  const POLL_MS = 1000, REPEAT_MS = 60 * 1000, SILENCE_MS = 60 * 1000, HELP_VIEW_MS = 30 * 1000;
   const silencedUntil = new Map();   // message -> time until which it stays quiet
   const banner = document.getElementById("alert-banner");
   const text = document.getElementById("alert-text");
@@ -28,14 +28,19 @@
   let isSpeaker = true;
   const ownNonces = new Set();   // alerts this page raised itself and already handled
   let pageVersion = null;        // the server's code version when this page loaded
-  let cameraSpokenAt = 0;         // when the avatar last said a camera alert
+  let cameraSpokenAt = 0;         // when the avatar last finished saying a camera alert (estimated)
 
   const clock = t => new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
   // Browsers only allow speech after the user has interacted with the page once.
   const canSpeak = () => !navigator.userActivation || navigator.userActivation.hasBeenActive;
-  function updateHint() {
-    hint.hidden = canSpeak();
+  let voiceProblem = "", retryOnClick = null;   // why the last alert wasn't heard, and that alert
+  let speechLog = "";                           // sent with the next check, so .server.log shows if alerts were spoken
+  const HINT = hint.textContent;
+  function updateHint(e) {
+    if (e instanceof Event && retryOnClick) { enqueue(retryOnClick); retryOnClick = null; voiceProblem = ""; }
+    hint.textContent = voiceProblem ? `🔇 The last alert could not be spoken (${voiceProblem}): click anywhere on this page to hear it.` : HINT;
+    hint.hidden = canSpeak() && !voiceProblem;
     // The first click lets the page speak: say what has been waiting (see "waiting" below).
     if (canSpeak()) setTimeout(sayNext, 0);
   }
@@ -43,7 +48,7 @@
 
   // Alerts waiting to be spoken: ones that came while another alert was being said, or before
   // the page was allowed to speak. Each is said in turn, never dropped. A camera alert keeps
-  // only the newest one and still follows the 30 s rule when its turn comes.
+  // only the newest one and still follows the 1-minute rule when its turn comes.
   let waiting = [];
   function enqueue(alert) {
     waiting = waiting.filter(a => a.message !== alert.message && !(isCamera(alert) && isCamera(a)));
@@ -63,6 +68,7 @@
     if (isCamera(alert) && Date.now() - cameraSpokenAt < REPEAT_MS) return sayNext();
     say(alert);
   }
+  let helpTimer = null;
   const isCamera = a => !a.urgent && a.kind !== "medicine";
 
   function handle(alert) {
@@ -71,18 +77,28 @@
     const silenced = !alert.urgent && now < (silencedUntil.get(alert.message) || 0);
     banner.hidden = false;
     text.textContent = alert.message;
-    when.textContent = clock(alert.time) +
-      (silenced ? ` · voice muted until ${clock(silencedUntil.get(alert.message) / 1000)}` : "");
+    // The later of the two reasons to stay quiet: Silence, or a camera alert said under a minute ago.
+    const quietUntil = Math.max(silenced ? silencedUntil.get(alert.message) : 0, isCamera(alert) ? cameraSpokenAt + REPEAT_MS : 0);
+    when.textContent = clock(alert.time) + (now < quietUntil ? ` · voice muted until ${clock(quietUntil / 1000)}` : "");
     banner.classList.remove("flash");
     if (!silenced) { void banner.offsetWidth; banner.classList.add("flash"); }
     window.dispatchEvent(new CustomEvent("dashboard-alert", { detail: alert }));
 
     // Every help detection flashes the Bedroom help picture, even when it isn't spoken.
-    if (alert.urgent && window.snapshots) window.snapshots.setHelp(true);
+    // The help warning clears by itself after HELP_VIEW_MS (a new call for help starts the time again);
+    // the banner stays if it shows another alert by then.
+    if (alert.urgent) {
+      if (window.snapshots) window.snapshots.setHelp(true);
+      clearTimeout(helpTimer);
+      helpTimer = setTimeout(() => {
+        if (window.snapshots) window.snapshots.setHelp(false);
+        if (text.textContent === alert.message) banner.hidden = true;
+      }, HELP_VIEW_MS);
+    }
     if (silenced || alert.speak === false || !isSpeaker) return;   // acknowledged, told not to speak, or another page speaks
     // A missed-medicine warning (kind "medicine", from the pill-box watcher, at most hourly) is
-    // always spoken; the 30 s rule is only for the frequent camera (fall / pain) alerts.
-    const tooSoon = isCamera(alert) && now - cameraSpokenAt < REPEAT_MS;   // a camera alert was said under 30 s ago
+    // always spoken; the 1-minute rule is only for the frequent camera (fall / pain) alerts.
+    const tooSoon = isCamera(alert) && now - cameraSpokenAt < REPEAT_MS;   // a camera alert was said under a minute ago
     if (tooSoon || !window.avatar) return;
     // Not allowed to speak yet (no click since the page loaded), or something is being said:
     // keep it and say it as soon as possible.
@@ -94,8 +110,16 @@
     const now = Date.now();
     // rough guard so the next alert doesn't cut this one off (about 15 characters a second)
     speakingAlertUntil = now + Math.max(2500, alert.message.length * 70);
-    if (isCamera(alert)) cameraSpokenAt = now;   // only counted once it's really said
-    window.avatar.speak(alert.message);
+    if (isCamera(alert)) cameraSpokenAt = speakingAlertUntil;   // only counted once it's really said
+    window.avatar.speak(alert.message, problem => {
+      speechLog = `${problem || "ok"} (alert at ${clock(alert.time)})`;
+      if (!problem) { voiceProblem = ""; updateHint(); return; }
+      // It was never heard: say so on the page, and keep the alert for the next click.
+      speakingAlertUntil = 0;
+      if (isCamera(alert)) cameraSpokenAt = 0;
+      voiceProblem = problem; retryOnClick = alert;
+      updateHint();
+    });
   }
 
   // The camera analysis's latest result, live under the Living Room picture.
@@ -138,7 +162,9 @@
 
   async function poll() {
     try {
-      const res = await fetch(`/api/alerts?after=${lastId ?? 0}&page=${PAGE_ID}`, { cache: "no-store" });
+      const spoken = speechLog ? `&speech=${encodeURIComponent(speechLog)}` : "";
+      speechLog = "";
+      const res = await fetch(`/api/alerts?after=${lastId ?? 0}&page=${PAGE_ID}${spoken}`, { cache: "no-store" });
       if (res.ok) {
         const data = await res.json();
         // The page's code changed on the server: reload, so an open page never runs old code
@@ -174,6 +200,7 @@
     const message = text.textContent;
     silencedUntil.set(message, Date.now() + SILENCE_MS);
     waiting = waiting.filter(a => a.message !== message);
+    if (retryOnClick && retryOnClick.message === message) { retryOnClick = null; voiceProblem = ""; updateHint(); }
     if (Date.now() < speakingAlertUntil && window.avatar) { window.avatar.stop(); speakingAlertUntil = 0; }
     if (window.snapshots) window.snapshots.setHelp(false);   // back to the live Bedroom picture
     banner.hidden = true;

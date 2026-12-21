@@ -244,14 +244,25 @@
     run++;
     if (synth) synth.cancel();
     queue = [{ t: 0, v: "rest" }];
-    talking = false;
+    talking = starting = false;
     ui.caption.textContent = "";
   }
 
-  function speak(text) {
+  // Chrome sometimes drops speech without any error, mostly when it starts right after a cancel().
+  // So: start a moment after the cancel, and if a sentence hasn't started within START_MS, try it
+  // again (TRIES in all). onResult(problem) is called once: "" = the voice started, else what failed.
+  const AFTER_CANCEL_MS = 100, START_MS = 3000, TRIES = 3;
+  let starting = false;         // speech was asked for and hasn't started yet
+  let current = null;           // keeps the utterance alive: Chrome loses the events of a collected one
+
+  function speak(text, onResult = () => {}) {
     stop();
     text = text.trim();
-    if (!text || !voices.length) return;
+    if (!text) return;
+    if (!voices.length) { onResult("no voice found"); return; }
+    let reported = false;
+    const report = problem => { if (!reported) { reported = true; onResult(problem); } };
+    starting = true;
     const me = run;
     const sentences = (text.match(/[^.!?\n]+[.!?]*/g) || [text]).map(s => s.trim()).filter(Boolean);
     const voice = voices[+ui.voice.value] || voices[0];
@@ -261,12 +272,26 @@
     const next = () => {
       if (me !== run) return;
       if (i >= sentences.length) { talking = false; queue = [{ t: 0, v: "rest" }]; ui.caption.textContent = ""; return; }
-      const s = sentences[i++];
-      const u = new SpeechSynthesisUtterance(s);
+      say(sentences[i++], 1);
+    };
+    const say = (s, attempt) => {
+      if (me !== run) return;
+      const u = current = new SpeechSynthesisUtterance(s);
+      let settled = false;      // this attempt has ended or was given up on
+      const failed = reason => {
+        if (settled || me !== run) return;
+        settled = true; clearTimeout(fallback); clearTimeout(watchdog);
+        if (reason !== "not-allowed" && attempt < TRIES) {
+          synth.cancel(); synth.resume();
+          setTimeout(() => say(s, attempt + 1), 250);
+        } else { stop(); report(reason); }
+      };
+      const watchdog = setTimeout(() => failed("didn't start"), START_MS);
       u.voice = voice; u.lang = voice.lang; u.rate = rate;
       let lastT = null, lastIdx = 0, gotWord = false, fallback;
       u.onstart = () => {
-        if (me !== run) return;
+        if (me !== run || settled) return;
+        clearTimeout(watchdog); starting = false; report("");
         talking = true; showCaption(s, -1);
         // Voice without word events: animate the whole sentence on a timer instead.
         fallback = setTimeout(() => {
@@ -294,16 +319,20 @@
         scheduleWord(word, now);
         showCaption(s, e.charIndex, word.length);
       };
-      u.onend = () => { clearTimeout(fallback); queue = [{ t: 0, v: "rest" }]; next(); };
-      u.onerror = () => { clearTimeout(fallback); if (me === run) next(); };
+      u.onend = () => {
+        clearTimeout(fallback); clearTimeout(watchdog);
+        if (settled || me !== run) return;
+        settled = true; queue = [{ t: 0, v: "rest" }]; next();
+      };
+      u.onerror = e => failed(e.error || "error");
       synth.speak(u);
     };
-    next();
+    setTimeout(next, AFTER_CANCEL_MS);
   }
 
   ui.rate.addEventListener("input", () => { ui.rateOut.textContent = (+ui.rate.value).toFixed(1) + "×"; });
   window.addEventListener("beforeunload", () => synth && synth.cancel());
 
   // exposed for testing in the console
-  window.avatar = { toVisemes, speak, stop, isTalking: () => talking, show: v => { queue = [{ t: 0, v }]; } };
+  window.avatar = { toVisemes, speak, stop, isTalking: () => talking || starting, show: v => { queue = [{ t: 0, v }]; } };
 })();

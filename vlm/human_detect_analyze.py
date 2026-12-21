@@ -29,8 +29,8 @@ PROMPT = (
     "Check this person, using these rules in order.\n"
     "1. If the face shows pain (grimacing, wincing, crying out, eyes squeezed shut) or a hand is holding a "
     "body part in pain, answer PAIN.\n"
-    "2. Otherwise, if the person is lying, sitting, kneeling or slumped on the floor or ground, and is not "
-    "exercising on a mat, answer FALL.\n"
+    "2. Otherwise, if the person is lying, kneeling or slumped on the floor or ground, or their upper body "
+    "is bending over, and they are not exercising on a mat, answer FALL. Sitting upright is normal.\n"
     "3. Otherwise answer OK.\n"
     "Reply with one word only: PAIN, FALL or OK."
 )
