@@ -8,13 +8,13 @@ typed questions through ChatGPT using the room-visit data and a private knowledg
 | Part | What it does | Runs from |
 |---|---|---|
 | `dashboard.py` / `dashboard.ps1` | Web page server, and starts the Qwen model server (FastFlowLM) | this folder |
-| `human_detect_analyze.py` | Reads `http://<-home ip>:7000/snapshot` every 3 s → saves it as `livingroom.jpg` (the Living Room picture) → Qwen → fall/pain alerts and live verdicts | `C:\Users\qiaos\VLM` (copy in `../vlm`) |
-| `help_detect_alert.py` | "help" keyword from the **mmd board** (`-mmd`; not started without it) → urgent help alert | `C:\Users\qiaos\VLM` (copy in `../vlm`) |
+| `human_detect_analyze.py` | Reads `http://192.168.1.4:7000/snapshot` every 3 s → saves it as `livingroom.jpg` (the Living Room picture) → Qwen → fall/pain alerts and live verdicts | `C:\Users\qiaos\VLM` (copy in `../vlm`) |
+| `help_detect_alert.py` | "help" keyword from the **help board** (`192.168.1.19`) → urgent help alert; also gets its `camera_snapshot` pictures (every 5 s) → saves them as `bedroom.jpg` (shown in the Kitchen tile) | `C:\Users\qiaos\VLM` (copy in `../vlm`) |
 | mmd `server.py` + `watch_board.py` | `"pill-box"` snapshots from the board, one every 10 s → mmd model → missed-medicine warning and medicine view | `C:\Users\qiaos\MMD` (see its README) |
 
 ## Before you start
 
-- Both **camera boards** are powered on and on your Wi-Fi: the **Home EverNest board** (its `/snapshot` picture, read every 3 s, for step 2) and the **mmd pill-box board** (`pill-box` snapshots and the "help" keyword, for steps 3 and 3b; optional). `start_all.ps1` asks for each one's IP address (`-home` for the Home EverNest board, `-mmd` for the pill-box board).
+- The **boards** are powered on and on your Wi-Fi: the **Home EverNest board** (its `/snapshot` picture, read every 3 s, for step 2), the **mmd pill-box board** (`pill-box` snapshots, for step 3b) and the **help board** (the "help" keyword and its `camera_snapshot` pictures, for step 3). Their addresses are fixed: 192.168.1.4, 192.168.1.219 and 192.168.1.19 (set in `start_all.ps1` and each script).
 - **FastFlowLM** is installed (`flm`) with the `qwen3vl-flash:4b` model.
 - Your **OpenAI key** is in `C:\Users\qiaos\VLM\openai_key.txt` (for ChatGPT answers).
 - `knowledge.md` in this folder holds the made-up household details the assistant answers from. Edit it to match your own.
@@ -38,7 +38,7 @@ Wait for `OK dashboard started at http://127.0.0.1:8765/room_dashboard/` and `OK
 cd C:\Users\qiaos\VLM; python human_detect_analyze.py
 ```
 
-You should see `Getting snapshots from http://<board IP>:7000/snapshot`.
+You should see `Getting snapshots from http://192.168.1.4:7000/snapshot`.
 
 **3. "Help" detection from the board.** In another new PowerShell window:
 
@@ -112,7 +112,7 @@ C:\Users\qiaos\claude\education_agent\room_dashboard\dashboard.ps1 stop
 - **`communication aid`:** press **Record**, let yourself or someone else speak, press **Stop**. **Repeat** plays it again;
   **中文 Mandarin** shows what was said with its Mandarin translation and speaks it (sent to OpenAI; nothing is kept).
 - **Clear** empties the text box; **🎙 Record** records your voice and plays it back (kept in the page only).
-- **Silence** on the red banner stops the current alert.
+- **Silence** on the red banner stops the current alert and mutes that fall, pain or medicine message for 1 minute (the banner says until when). A call for help is always spoken.
 - Camera alerts within 30 s of the previous spoken one are shown but not spoken; help alerts are always spoken.
 - Voice input (speech-to-text) is off. To turn it back on, set `VOICE_INPUT = True` in `dashboard.py`
   (Whisper has to be downloaded again).
@@ -122,7 +122,7 @@ C:\Users\qiaos\claude\education_agent\room_dashboard\dashboard.ps1 stop
 | Problem | Fix |
 |---|---|
 | "running scripts is disabled" | Use `python C:\Users\qiaos\claude\education_agent\room_dashboard\dashboard.py start --open` (and `stop` / `status`) |
-| A script can't connect to its board | That board is off or not on Wi-Fi, or its IP address changed: turn it on, check its address, then run `start_all.ps1` and type the new address (or `-home` / `-mmd`) |
+| A script can't connect to its board | That board is off or not on Wi-Fi, or its IP address changed: turn it on, check its address, and if it changed, update it in `start_all.ps1` and the board's script |
 | Banner shows but no voice | Click the page once (yellow bar); check the Chrome tab isn't muted |
 | No "Qwen:" line, or "no new result" | Step 2's window must be running; check it for errors |
 | EverNest can't reach ChatGPT | Check the internet connection and `openai_key.txt` |

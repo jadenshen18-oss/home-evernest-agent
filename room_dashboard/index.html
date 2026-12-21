@@ -82,6 +82,16 @@
   .alert-banner { max-width: 1800px; margin: 0 auto 16px; display: flex; align-items: center; gap: 12px;
                   padding: 12px 16px; border-radius: 10px; background: #d03b3b; color: #fff; font-size: 17px; font-weight: 600; }
   .alert-banner[hidden], .alert-hint[hidden] { display: none; }
+  /* One chip per camera board: green = feeding data, red = a problem, grey = no word yet. */
+  .boards { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .board { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 999px;
+           font-size: 14px; border: 1px solid var(--border); background: var(--page); color: var(--text-secondary); }
+  .board b { color: var(--text-primary); }
+  .board .dot { width: 9px; height: 9px; border-radius: 50%; background: #898781; flex: none; }
+  .board.ok .dot { background: #1baf7a; }
+  .board.bad { border-color: #d03b3b; color: #d03b3b; font-weight: 600; }
+  .board.bad b { color: #d03b3b; }
+  .board.bad .dot { background: #d03b3b; }
   .alert-banner.flash { animation: alert-flash 1s ease-out 2; }
   @keyframes alert-flash { 0% { box-shadow: 0 0 0 0 rgba(208,59,59,.6); } 100% { box-shadow: 0 0 0 14px rgba(208,59,59,0); } }
   .alert-icon { font-size: 20px; }
@@ -113,6 +123,11 @@
   .snap-frame img { display: block; width: 100%; height: 100%; object-fit: contain; }
   .snap-frame img[hidden], .snap-empty[hidden] { display: none; }
   .snap-empty { color: var(--text-muted); margin: 40px 0; }
+  /* A room with no camera or no feed: a black frame with white text, like the Kitchen picture. */
+  .snap-empty.no-person { align-self: stretch; flex: 1; margin: 0; display: flex; align-items: center;
+                          justify-content: center; background: #000; color: #fff; border-radius: 8px;
+                          font-size: clamp(14px, 2.2vw, 30px); }
+  .snap-empty.no-person[hidden] { display: none; }
   /* Live camera-analysis result under the Living Room picture */
   .vlm-live { margin: 8px 0 0; padding: 6px 10px; border-radius: 8px; font-size: 14px; line-height: 1.35;
               color: var(--text-secondary); background: color-mix(in srgb, var(--surface-1) 85%, transparent); }
@@ -198,12 +213,13 @@
 <div class="viz-root">
   <header>
     <h1>Home EverNest Agent</h1>
+    <div class="boards" id="boards" aria-live="polite"></div>
   </header>
   <div class="alert-banner" id="alert-banner" role="alert" hidden>
     <span class="alert-icon" aria-hidden="true">⚠</span>
     <span class="alert-text" id="alert-text"></span>
     <span class="alert-time" id="alert-time"></span>
-    <button class="alert-close" id="alert-close" title="I've got it: stop repeating this alert for 10 minutes">Silence</button>
+    <button class="alert-close" id="alert-close" title="I've got it: mute this alert's voice for 1 minute">Silence</button>
   </div>
   <p class="alert-hint" id="alert-hint" hidden>🔇 Voice alerts are OFF: click anywhere on this page to turn them on.</p>
   <main class="layout">
@@ -280,6 +296,14 @@ function roomLabel(r) { return r === "livingroom" ? "Living Room" : r[0].toUpper
 // Each tile reloads its picture every 3 s; a half-written file keeps the previous frame.
 (() => {
   const ROOMS = ["livingroom", "kitchen", "bedroom", "office"], EVERY_MS = 3000, STALE_MS = 30000;
+  // Rooms with no camera yet: their tile shows a black "No Person In Room" frame.
+  const NO_CAMERA = new Set(["bedroom", "office"]);
+  // The Kitchen tile shows the 192.168.1.19 board's picture, which help_detect_alert.py saves as
+  // bedroom.jpg. (kitchen.jpg is still the stand-in picture for the living room, see FALLBACK.)
+  const PICTURE_OF = { kitchen: "bedroom" };
+  // Rooms whose picture is hidden once it's over STALE_MS old: a black "No camera feed" frame
+  // instead, so an old picture is never taken for a live one.
+  const HIDE_WHEN_STALE = new Set(["kitchen"]);
   // When the living room camera (human_detect_analyze.py) sends no new frame for 30 s, show the kitchen picture.
   const FALLBACK = { livingroom: "kitchen" };
   // While a help alert is active (help_detect_alert.py), these rooms show a help picture instead:
@@ -301,6 +325,7 @@ function roomLabel(r) { return r === "livingroom" ? "Living Room" : r[0].toUpper
     grid.appendChild(tile);
     const img = tile.querySelector("img"), empty = tile.querySelector(".snap-empty"), status = tile.querySelector(".meta");
     let lastKey = null, lastUrl = null;
+    const own = PICTURE_OF[room] || room;                // the picture file this tile normally shows
 
     const get = name => fetch(`/snapshots/${name}.jpg`, { cache: "no-store" }).then(r => (r.ok ? r : null), () => null);
     const ageMs = res => { const m = res.headers.get("Last-Modified"); return m ? Date.now() - new Date(m).getTime() : 0; };
@@ -315,7 +340,8 @@ function roomLabel(r) { return r === "livingroom" ? "Living Room" : r[0].toUpper
       stopFlash();
       const me = flashRun;
       flashTimer = -1;                                   // pauses refresh() while the pictures load
-      const [h, n] = await Promise.all([get(HELP_PICTURE[room]), get(room)]);
+      let [h, n] = await Promise.all([get(HELP_PICTURE[room]), NO_CAMERA.has(room) ? null : get(own)]);
+      if (n && HIDE_WHEN_STALE.has(room) && ageMs(n) > STALE_MS) n = null;   // no live picture to alternate with
       if (me !== flashRun) return;
       if (!h) { flashTimer = null; return refresh(); }
       const urls = [URL.createObjectURL(await h.blob())];
@@ -327,7 +353,8 @@ function roomLabel(r) { return r === "livingroom" ? "Living Room" : r[0].toUpper
       const tick = () => {
         if (me !== flashRun) return;
         if (step >= FLASH_STEPS) { stopFlash(); lastKey = null; refresh(); return; }   // ends on the help picture
-        img.src = urls[step % 2] || urls[0]; img.hidden = false; empty.hidden = true;
+        if (urls.length > 1) { img.src = urls[step % 2]; img.hidden = false; empty.hidden = true; }
+        else { img.src = urls[0]; img.hidden = step % 2 === 1; empty.hidden = !img.hidden; }   // no live picture: help picture on / off
         step++;
         flashTimer = setTimeout(tick, FLASH_MS);
       };
@@ -338,15 +365,28 @@ function roomLabel(r) { return r === "livingroom" ? "Living Room" : r[0].toUpper
       else { stopFlash(); lastKey = null; refresh(); }
     });
 
+    function showBlack(text, note) {
+      img.hidden = true; empty.hidden = false; empty.textContent = text;
+      empty.classList.add("no-person");
+      status.textContent = note; status.classList.toggle("stale", !!note);
+      if (lastUrl) { URL.revokeObjectURL(lastUrl); lastUrl = null; } lastKey = null;
+    }
+
     async function refresh() {
       if (flashTimer) return;                            // the help flashing owns the picture for now
+      if (NO_CAMERA.has(room) && !(helpActive && HELP_PICTURE[room])) return showBlack("No Person In Room", "");
       try {
         const help = helpActive && HELP_PICTURE[room];
-        let src = help || room, res = await get(src);
+        let src = help || own, res = await get(src);
         // No new frame from this room's camera: show the stand-in room's picture instead.
         if (!help && (!res || ageMs(res) > STALE_MS) && FALLBACK[room]) {
           const alt = await get(FALLBACK[room]);
           if (alt) { src = FALLBACK[room]; res = alt; }
+        }
+        if (flashTimer) return;                          // a help alert started while this was loading
+        if (!help && HIDE_WHEN_STALE.has(room) && (!res || ageMs(res) > STALE_MS)) {
+          const last = res && res.headers.get("Last-Modified");
+          return showBlack("No camera feed", last ? `No new snapshot since ${clock(new Date(last))}` : "No snapshot yet");
         }
         if (!res) throw new Error("no snapshot");
         const mod = res.headers.get("Last-Modified"), key = `${src} ${mod}`;
@@ -358,9 +398,9 @@ function roomLabel(r) { return r === "livingroom" ? "Living Room" : r[0].toUpper
           lastUrl = url; lastKey = key;
         }
         const at = mod ? new Date(mod) : null;
-        const stale = src !== room || (at && Date.now() - at.getTime() > STALE_MS);
+        const stale = src !== own || (at && Date.now() - at.getTime() > STALE_MS);
         status.textContent = help ? "Help detected"
-          : src !== room ? `No camera feed; showing the ${roomLabel(src)} picture`
+          : src !== own ? `No camera feed; showing the ${roomLabel(src)} picture`
           : at ? `${stale ? "No new snapshot since" : "Updated"} ${clock(at)}` : "Updated";
         status.classList.toggle("stale", !!stale);
       } catch (e) {

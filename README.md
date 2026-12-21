@@ -17,9 +17,10 @@ and the web.
 
 | Part | What happens |
 |---|---|
-| **Room pictures** | Living Room, Kitchen, Bedroom and Office tiles. The Living Room picture is read from the home camera board every 3 s. |
+| **Room pictures** | Living Room, Kitchen, Bedroom and Office tiles. The Living Room picture is read from the home camera board every 3 s. The Kitchen picture comes from the help board (`192.168.1.19`) every 5 s (display only, no fall/pain check); if it stops for 30 s the tile says "No camera feed". During a help alert the Bedroom tile flashes the help picture (until **Silence**). Bedroom and Office have no camera, so their tiles show a black "No Person In Room" frame. |
 | **Fall and pain detection** | Each Living Room picture goes to Qwen (on the NPU). A fall or pain raises a red banner and a spoken alert. The live verdict shows under the Living Room picture. |
-| **Help detection** | Saying "help" near the mmd board's microphone raises an urgent alert, spoken every time, and flashes the Bedroom help picture. |
+| **Board status** | Under the title, one chip per board (Home camera, Pill box, Kitchen / help). Green: the board is sending data. Red: a problem, e.g. "can't connect, retrying every 10 s", "connected, but no pill-box picture for 75 s", "the pill box isn't in view", or "its script isn't running". A board that fails never stops the others: each script keeps retrying, and the chip turns green by itself once data comes in. |
+| **Help detection** | Saying "help" twice within 10 s near the help board's microphone raises an urgent alert, spoken every time, and flashes the Bedroom help picture. |
 | **Medicine check (mmd)** | The pill-box camera's pictures are checked every 10 s by the mmd marker/pill model. It finds the 6 compartments (one per weekday; Monday and Sunday share compartment 1) and counts the pills. If today's dose is missed (morning: 2 pills left after 10:00; evening: any pill left after 20:00), the avatar says so once and the dashboard shows the medicine view with the checked photo for one minute, then goes back to the camera view by itself. While still missed, it repeats every 30 minutes. |
 | **Home-page buttons** | **💊 Check medicine again** checks the next pill-box picture at once. **📊 Check wellbeing** shows the bedroom and kitchen visit charts with a meal reminder. |
 | **Assistant** | Type a question and press Enter; EverNest answers out loud (ChatGPT `gpt-5.4-mini`, with web search). Voice input is off: questions are typed. |
@@ -32,38 +33,19 @@ Nothing starts by itself after a restart.
 **Quick start: one command.** In PowerShell, run:
 
 ```powershell
-C:\Users\qiaos\claude\education_agent\start_all.ps1
+C:\Users\qiaos\claude\education_agent\start_all.ps1 start
 ```
 
-There are **two camera boards**, each with its own IP address:
+It uses **three boards** at fixed addresses (port 7000):
 
-| Input | Board | Sends | Used by |
+| Board | Address | Sends | Used by |
 |---|---|---|---|
-| `-home` | **Home EverNest board** (human detection) | its latest picture at `http://<ip>:7000/snapshot` (read every 3 s) | the Living Room picture and the fall/pain analysis |
-| `-mmd` | **mmd pill-box camera board** | `pill-box` snapshots, "help" keyword | the medicine check and the "help" detection |
+| **Home EverNest board** (human detection) | `192.168.1.4` | its latest picture at `/snapshot` (read every 3 s) | the Living Room picture and the fall/pain analysis |
+| **mmd pill-box camera board** | `192.168.1.219` | `pill-box` snapshots | the medicine check |
+| **help board** (listens for the "help" keyword, takes pictures) | `192.168.1.19` | `help_detected` events, and a picture every 5 s as `camera_snapshot` events | the "help" detection and the Kitchen picture |
 
-**The mmd board is optional.** The mmd server, the pill-box watcher and the "help" detection
-start only when you give an mmd address.
-
-```powershell
-C:\Users\qiaos\claude\education_agent\start_all.ps1 -home 192.168.1.3
-```
-
-starts the dashboard, Qwen and the fall/pain analysis only, and
-
-```powershell
-C:\Users\qiaos\claude\education_agent\start_all.ps1 -home 192.168.1.3 -mmd 192.168.1.4
-```
-
-also starts mmd and the "help" detection. With no addresses, `start_all.ps1` asks: first
-the home board's address (**Enter** keeps the one in brackets, the last one used), then the
-mmd board's (**Enter** means don't start mmd or the "help" detection).
-
-The addresses are remembered for the next start and for `restart -Script …`. The mmd address
-is only kept while mmd is in use: starting without `-mmd` forgets it, and there's no default
-mmd address. If you start with a new address for one board while its scripts are running,
-only that board's scripts are restarted. To find a board's address, look it up in your
-router's list of connected devices, or in the board's own Wi-Fi settings.
+If a board's address changes, edit it at the top of `start_all.ps1` (`$HomeUrl`, `$MmdUrl`,
+`$HelpUrl`) and in that board's script (`BOARD_URL` near the top), then restart.
 
 `start_all.ps1` starts the dashboard and Qwen, then each script in its own PowerShell window,
 and opens the page. Then **click the page once** to turn the voice on (browsers keep a page
@@ -102,8 +84,7 @@ The steps below do the same as `start_all.ps1`, in order, in **PowerShell**.
   explains the model and the Roboflow key).
 - Your speakers are on and not muted.
 
-Started by hand, each board script reads its board's address from `BOARD_URL`. Set it in that
-window first, e.g. `$env:BOARD_URL = "http://192.168.1.3:7000"`; otherwise `192.168.1.219` is used.
+Started by hand, each board script uses its fixed board address (see the table above).
 
 ### 1. Start the dashboard and the Qwen model server
 
@@ -126,22 +107,22 @@ python C:\Users\qiaos\claude\education_agent\room_dashboard\dashboard.py start -
 In a **new** PowerShell window, left open:
 
 ```powershell
-cd C:\Users\qiaos\VLM; $env:BOARD_URL = "http://<home board IP>:7000"; python human_detect_analyze.py
+cd C:\Users\qiaos\VLM; python human_detect_analyze.py
 ```
 
-- It prints `Getting snapshots from http://<home board IP>:7000/snapshot`, then one line per
+- It prints `Getting snapshots from http://192.168.1.4:7000/snapshot`, then one line per
   analysed picture, for example `(3.2s) All Good | OK`.
 - It needs step 1's model server, so always start step 1 first.
 
-### 3. "Help" detection (mmd board)
+### 3. "Help" detection and Kitchen picture (help board)
 
 In **another new** PowerShell window, left open:
 
 ```powershell
-cd C:\Users\qiaos\VLM; $env:BOARD_URL = "http://<mmd board IP>:7000"; python help_detect_alert.py
+cd C:\Users\qiaos\VLM; python help_detect_alert.py
 ```
 
-- It prints `Connected to http://<mmd board IP>:7000, waiting for 'help' keyword detections...`
+- It prints `Connected to http://192.168.1.19:7000, waiting for 'help' keyword detections...`
 
 ### 4. Medicine check (mmd board)
 
@@ -153,7 +134,7 @@ cd C:\Users\qiaos\MMD; python server.py
 ```
 
 ```powershell
-cd C:\Users\qiaos\MMD; $env:BOARD_URL = "http://<mmd board IP>:7000"; python watch_board.py
+cd C:\Users\qiaos\MMD; python watch_board.py
 ```
 
 The watcher prints one line per checked picture, e.g.
@@ -191,9 +172,9 @@ C:\Users\qiaos\claude\education_agent\room_dashboard\dashboard.ps1 stop
 | Problem | What to do |
 |---|---|
 | "running scripts is disabled" | Use the `python ...\dashboard.py start --open` command from step 1 (and `stop` / `status` the same way) |
-| A script can't connect to its board | That board is off or not on Wi-Fi, or its IP address changed: turn it on, check its address, then run `start_all.ps1` and type the new address (or `-home` / `-mmd`) |
+| A board chip is red | Its message says what's wrong. "Can't connect": that board is off, not on Wi-Fi, or its IP address changed. "Its script isn't running": restart that script (`start_all.ps1 restart -Script <name>`). |
+| A script can't connect to its board | That board is off or not on Wi-Fi, or its IP address changed: turn it on, check its address, and if it changed, update it in `start_all.ps1` and the board's script |
 | The Living Room shows "No camera feed; showing the Kitchen picture" | The fall/pain window (step 2) must be running and reaching the home board's `/snapshot`; look in its window |
-| No "help" or medicine alerts | Both need the mmd board: start with `-mmd <ip>` |
 | The red banner shows but there's no voice | Click the page once (yellow bar); make sure the Chrome tab isn't muted |
 | No "Qwen:" line, or "no new result" | Step 2's window must be running; look in it for errors |
 | EverNest says it can't reach ChatGPT | Check the internet connection and `C:\Users\qiaos\VLM\openai_key.txt`. If OpenAI retires the chat model, set a current one in `DEFAULT_CHAT_MODEL` in `room_dashboard\dashboard.py` (or the `OPENAI_MODEL` environment variable) |

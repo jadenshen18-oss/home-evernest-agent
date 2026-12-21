@@ -123,7 +123,7 @@ function showCheck(c) {
     checkEl.innerHTML = c.messages.map((m, i) =>
       `<div class="alert missed">⚠ ${esc(m)}${i === c.messages.length - 1 ? when : ""}</div>`).join("");
   } else if (c.status === "ok") {
-    checkEl.innerHTML = `<div class="alert ok">✓ No missed medicine.${when}</div>`;
+    checkEl.innerHTML = `<div class="alert ok">✓ ${esc(c.taken || "No missed medicine.")}${when}</div>`;
   } else {
     checkEl.innerHTML = `<div class="alert unknown">${esc(c.summary)}<small>Checked ${esc(c.weekday)} ${esc(c.time)}.</small></div>`;
   }

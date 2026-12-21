@@ -10,8 +10,6 @@ room_dashboard/.server.log
 room_dashboard/.runtime.json
 room_dashboard/.flm.log
 
-.home_board_ip
-.mmd_board_ip
 
 # mmd: the Roboflow key, model weights and home test photos stay on this PC
 mmd/roboflow_key.txt

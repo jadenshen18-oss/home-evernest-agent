@@ -291,6 +291,10 @@ def serve(port, snapshot_dir):
     vlm = {"latest": None}
     # The pill-box watcher's latest check, and when the page last asked it to check again at once.
     pillbox = {"latest": None, "recheck_at": 0.0}
+    # Each camera board's state, as its script last reported it (POST /api/board): board name ->
+    # {"url", "ok", "message", "time"}. The page shows one chip per board; a report older than
+    # 30 s means the script itself has stopped.
+    boards = {}
 
     class Handler(SimpleHTTPRequestHandler):
         def __init__(self, *a, **k):
@@ -340,7 +344,8 @@ def serve(port, snapshot_dir):
                     last = alerts[-1]["id"] if alerts else 0
                 return self.send_json(200, {"alerts": newer, "last": last, "speaker": speaker["page"],
                                             "version": page_version(), "vlm": vlm["latest"],
-                                            "pillbox": pillbox["latest"]})
+                                            "pillbox": pillbox["latest"],
+                                            "boards": boards, "now": time.time()})
             if url.path == "/api/pillbox":                # the watcher asks: was "Check medicine again" clicked?
                 return self.send_json(200, {"recheck_at": pillbox["recheck_at"]})
             return super().do_GET()
@@ -368,6 +373,17 @@ def serve(port, snapshot_dir):
                                      "seconds": float(body.get("seconds") or 0), "time": time.time()}
                 except (ValueError, TypeError, AttributeError):
                     return self.send_json(400, {"error": "bad verdict"})
+                return self.send_json(200, {"ok": True})
+            if urlparse(self.path).path == "/api/board":          # a board script: is its board feeding data?
+                try:
+                    body = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 10_000)) or b"{}")
+                    name = str(body.get("board", ""))
+                    if name not in ("home", "mmd", "help"):
+                        raise ValueError(name)
+                    boards[name] = {"url": str(body.get("url", ""))[:100], "ok": body.get("ok") is True,
+                                    "message": str(body.get("message", ""))[:200], "time": time.time()}
+                except (ValueError, TypeError, AttributeError):
+                    return self.send_json(400, {"error": "bad board status"})
                 return self.send_json(200, {"ok": True})
             if urlparse(self.path).path == "/api/pillbox":        # the pill-box watcher's latest check
                 try:

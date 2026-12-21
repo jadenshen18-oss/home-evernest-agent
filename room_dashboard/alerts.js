@@ -8,14 +8,14 @@
 // Urgent alerts (a call for help) flash the Bedroom help picture every
 // time, and are spoken every time the sender allows ("speak": false = don't), until
 // someone presses Silence: then that alert is shown quietly (not spoken, no
-// flashing) for SILENCE_MS. Alerts from before the page opened are never
+// flashing) for SILENCE_MS (1 minute), and the banner says until when. Alerts from before the page opened are never
 // replayed, and an alert being spoken is never cut off by the next one: an
 // alert that arrives while one is being spoken waits and is said right after it.
 // The browser blocks speech until the page is clicked once; alerts that come before
 // that click wait and are said right after it (the 30 s rule only counts alerts really said).
 
 (() => {
-  const POLL_MS = 1000, REPEAT_MS = 30 * 1000, SILENCE_MS = 10 * 60 * 1000;
+  const POLL_MS = 1000, REPEAT_MS = 30 * 1000, SILENCE_MS = 60 * 1000;
   const silencedUntil = new Map();   // message -> time until which it stays quiet
   const banner = document.getElementById("alert-banner");
   const text = document.getElementById("alert-text");
@@ -71,7 +71,8 @@
     const silenced = !alert.urgent && now < (silencedUntil.get(alert.message) || 0);
     banner.hidden = false;
     text.textContent = alert.message;
-    when.textContent = clock(alert.time);
+    when.textContent = clock(alert.time) +
+      (silenced ? ` · voice muted until ${clock(silencedUntil.get(alert.message) / 1000)}` : "");
     banner.classList.remove("flash");
     if (!silenced) { void banner.offsetWidth; banner.classList.add("flash"); }
     window.dispatchEvent(new CustomEvent("dashboard-alert", { detail: alert }));
@@ -110,6 +111,31 @@
       `<br><span class="vlm-reason">${esc(v.reason)}</span>`;
   }
 
+  // The camera boards' state (each board's script reports it; dashboard /api/board): one chip
+  // per board under the title. A script that hasn't reported for 30 s has stopped.
+  const BOARDS = [
+    { key: "home", label: "Home camera", url: "192.168.1.4" },
+    { key: "mmd", label: "Pill box", url: "192.168.1.219" },
+    { key: "help", label: "Kitchen / help", url: "192.168.1.19" },
+  ];
+  const STALE_S = 30;
+  function showBoards(boards, now) {
+    const el = document.getElementById("boards");
+    if (!el) return;
+    const esc = s => String(s).replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+    el.innerHTML = BOARDS.map(b => {
+      const r = (boards || {})[b.key];
+      let cls = "", text = "waiting for its script";
+      if (r) {
+        const age = Math.max(0, Math.round((now || Date.now() / 1000) - r.time));
+        if (age > STALE_S) { cls = "bad"; text = `its script isn't running (no report for ${age} s)`; }
+        else { cls = r.ok ? "ok" : "bad"; text = r.message; }
+      }
+      return `<span class="board ${cls}" title="${esc(b.label)} board at ${esc(b.url)}"><span class="dot"></span>` +
+             `<b>${esc(b.label)}</b> ${esc(b.url)}: ${esc(text)}</span>`;
+    }).join("");
+  }
+
   async function poll() {
     try {
       const res = await fetch(`/api/alerts?after=${lastId ?? 0}&page=${PAGE_ID}`, { cache: "no-store" });
@@ -123,15 +149,19 @@
         }
         isSpeaker = !data.speaker || data.speaker === PAGE_ID;
         showVlm(data.vlm);
+        showBoards(data.boards, data.now);
         // The pill-box watcher's latest check (agent.js shows it after "Check medicine again").
         if (data.pillbox) window.dispatchEvent(new CustomEvent("pillbox-status", { detail: data.pillbox }));
         // First check, or the server restarted (its count starts over): don't replay old alerts.
         if (lastId === null || data.last < lastId) lastId = data.last;
         else if (data.alerts.length) {
           lastId = data.alerts[data.alerts.length - 1].id;
-          const newest = data.alerts[data.alerts.length - 1];  // only the newest matters
-          const raisedHere = newest.nonce && ownNonces.delete(newest.nonce);
-          if (!raisedHere) handle(newest);
+          // Several can arrive between two checks (e.g. a fall and a missed medicine): handle each,
+          // so none is lost. The banner ends on the newest; "waiting" sorts out what is spoken.
+          for (const a of data.alerts) {
+            const raisedHere = a.nonce && ownNonces.delete(a.nonce);
+            if (!raisedHere) handle(a);
+          }
         }
       }
     } catch (e) { /* dashboard server restarting; try again next tick */ }

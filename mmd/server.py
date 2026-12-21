@@ -164,6 +164,13 @@ def check_medicine(days, now):
                ("morning", "evening"): BOTH_MSG}.get(tuple(result["missed"]))
     result["messages"] = [message] if message else []
     result["status"] = "missed" if result["messages"] else "ok"
+    # What the pills show, in words (for "ok": it can mean "not due yet", not "taken").
+    if pills >= 2:
+        result["taken"] = "Morning medicine not taken yet (due by 10:00)."
+    elif pills == 1:
+        result["taken"] = "Morning medicine taken; evening medicine not taken yet (due by 20:00)."
+    else:
+        result["taken"] = "Today's medicine all taken."
     result["summary"] = (f"{weekday} {now:%H:%M}: compartment {today['compartment']} "
                          f"({today['name']}) has {pills} pill{'' if pills == 1 else 's'} left.")
     return result
@@ -173,7 +180,7 @@ def print_check(check):
     lines = [f"Medicine check - {check['summary']}"]
     lines += [f"  >>> {m}" for m in check["messages"]]
     if check["status"] == "ok":
-        lines.append("  No missed medicine.")
+        lines.append(f"  No missed medicine. {check.get('taken', '')}")
     print("\n".join(lines), flush=True)
 
 

@@ -8,8 +8,8 @@ import urllib.request
 
 from openai import OpenAI
 
-# The human detection board. start_all.ps1 -home <ip> sets BOARD_URL; run by hand, the default is used.
-BOARD_URL = os.environ.get("BOARD_URL", "http://192.168.1.219:7000")
+# The home (human detection) board, at a fixed address (start_all.ps1 passes the same one).
+BOARD_URL = os.environ.get("BOARD_URL", "http://192.168.1.4:7000")
 # Its latest camera picture (a JPEG). Read every READ_INTERVAL_SEC, saved as the Living Room
 # picture on the dashboard, and checked by Qwen for fall / pain.
 SNAPSHOT_URL = BOARD_URL + "/snapshot"
@@ -22,6 +22,7 @@ VLM_MODEL = "qwen3vl-flash:4b"
 # Alerts go to the Home Ubicare Agent dashboard, where the avatar speaks them.
 DASHBOARD_ALERT_URL = "http://127.0.0.1:8765/api/alert"
 DASHBOARD_VLM_URL = "http://127.0.0.1:8765/api/vlm"   # every result, shown live on the dashboard
+DASHBOARD_BOARD_URL = "http://127.0.0.1:8765/api/board"   # this board's state, a chip on the page
 # Pain first; only if there's no pain, check for a fall. A short question with a one-word
 # answer works best for this small model (21/21 sample pictures right, ~3.6 s each).
 PROMPT = (
@@ -179,6 +180,18 @@ def save_snapshot(image_bytes):
     os.replace(tmp, DOWNSCALED_PATH)
 
 
+def report_board(ok, message):
+    """Tell the dashboard whether the home board is feeding pictures (the Home camera chip)."""
+    req = urllib.request.Request(
+        DASHBOARD_BOARD_URL, headers={"Content-Type": "application/json"},
+        data=json.dumps({"board": "home", "url": BOARD_URL, "ok": ok, "message": message}).encode())
+    try:
+        with _local.open(req, timeout=3) as r:
+            r.read()
+    except OSError:
+        pass   # dashboard not up yet; the next report (3 s later) will get through
+
+
 def watch_board():
     """Every READ_INTERVAL_SEC: read the board's latest snapshot, save it as the Living Room
     picture, and hand it to Qwen unless Qwen is still busy with the previous one."""
@@ -191,6 +204,7 @@ def watch_board():
         try:
             image = read_snapshot()
             save_snapshot(image)
+            report_board(True, "picture received")
             if reachable is not True:
                 print(f"[{timestamp}] Getting snapshots from {SNAPSHOT_URL}")
                 reachable = True
@@ -201,6 +215,8 @@ def watch_board():
                 print(f"[{timestamp}] Still analyzing previous snapshot -- skipping until done")
                 busy_notice_printed = True
         except (OSError, ValueError) as e:
+            bad = "isn't sending a picture" if isinstance(e, ValueError) else "can't connect"
+            report_board(False, f"{bad}, retrying every {READ_INTERVAL_SEC:.0f} s")
             if reachable is not False:   # say it once per outage, not every 3 s
                 print(f"[{timestamp}] Can't read {SNAPSHOT_URL}: {e} -- retrying every {READ_INTERVAL_SEC:.0f} s")
                 reachable = False

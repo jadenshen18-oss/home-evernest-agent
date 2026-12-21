@@ -23,7 +23,7 @@ import urllib.request
 from datetime import datetime
 from pathlib import Path
 
-# The camera board. start_all.ps1 -BoardIp sets BOARD_URL; run by hand, the default is used.
+# The mmd pill-box camera board, at a fixed address (start_all.ps1 passes the same one).
 BOARD_URL = os.environ.get("BOARD_URL", "http://192.168.1.219:7000")
 SNAPSHOT_EVENT = "snapshot"            # same event the living-room analysis listens to
 # Payload: {"name": ..., "timestamp": ..., "image": ...}. Only the pill-box camera's snapshots
@@ -40,6 +40,11 @@ MMD_URL = "http://127.0.0.1:8000/detect"
 DASHBOARD = os.environ.get("MMD_DASHBOARD_URL", "http://127.0.0.1:8765")
 DASHBOARD_ALERT_URL = DASHBOARD + "/api/alert"
 DASHBOARD_PILLBOX_URL = DASHBOARD + "/api/pillbox"    # latest check / "Check medicine again" clicks
+DASHBOARD_BOARD_URL = DASHBOARD + "/api/board"        # this board's state, shown as a chip on the page
+REPORT_EVERY_S = 10        # re-sent this often, so the page can tell when this script has stopped
+RETRY_EVERY_S = 10         # can't reach the board: try again this often, never give up
+NO_PICTURE_S = 60          # connected, but no pill-box picture for this long: tell the page
+NOT_IN_VIEW_TIMES = 3      # the pill box not in view this many checks in a row: tell the page
 RESULT_IMAGE = Path(r"C:\Users\qiaos\VLM\mmd_check.jpg")   # the dashboard shows this picture
 DAY_SHORT = {"Monday": "Mon", "Tuesday": "Tue", "Wednesday": "Wed", "Thursday": "Thu",
              "Friday": "Fri", "Saturday": "Sat", "Sunday": "Sun"}
@@ -51,6 +56,8 @@ latest = {"image": None, "seq": 0, "received": 0.0}   # newest pill-box snapshot
 latest_lock = threading.Lock()
 reminded = {"messages": None, "at": 0.0}   # last reminder sent, to repeat at most every 30 min
 TEST_AT = None                         # test mode: pretend checks happen at this time
+# What the board chip on the dashboard says: connection, and whether the pictures are usable.
+board = {"connected": False, "problem": "starting", "not_in_view": 0, "view_problem": None}
 
 
 def log(msg):
@@ -146,9 +153,13 @@ def process(image_bytes, at=None, recheck=False):
     # No pill box in view (no markers or pills), or not all 12 markers seen: skip this one
     # and wait for the next snapshot.
     if not result["compartments"]:
+        board["not_in_view"] += 1
+        if board["not_in_view"] >= NOT_IN_VIEW_TIMES:
+            board["view_problem"] = f"the pill box isn't in view ({markers} of 12 markers seen)"
         log(f"skipped: {markers} markers, {pills} pills (pill box not fully in view)")
         report("skipped", f"The pill box isn't fully in view ({markers} of 12 markers seen).", recheck)
         return
+    board["not_in_view"], board["view_problem"] = 0, None
     if result.get("annotated_jpg"):
         save_result_image(result["annotated_jpg"])
     check = result["check"]
@@ -156,7 +167,7 @@ def process(image_bytes, at=None, recheck=False):
         + ("  (Check medicine again)" if recheck else ""))
     if check["status"] != "missed":
         reminded.update(messages=None, at=0.0)       # taken (or not due yet): start fresh
-        report("ok", f"No missed medicine. {check['summary']}", recheck)
+        report("ok", f"{check.get('taken') or 'No missed medicine.'} {check['summary']}", recheck)
         return
     now = time.monotonic()
     if not recheck and check["messages"] == reminded["messages"] and now - reminded["at"] < REMIND_EVERY_S:
@@ -213,22 +224,66 @@ def worker(stop=None):
         time.sleep(1)
 
 
+def report_board():
+    """Tell the dashboard how the pill-box board is doing (the Pill box chip on the page)."""
+    with latest_lock:
+        received = latest["received"]
+    if not board["connected"]:
+        ok, message = False, board["problem"]
+    elif not received or time.time() - received > NO_PICTURE_S:
+        since = "since connecting" if not received else f"for {time.time() - received:.0f} s"
+        ok, message = False, f"connected, but no pill-box picture {since}"
+    elif board["view_problem"]:
+        ok, message = False, board["view_problem"]
+    else:
+        ok, message = True, f"picture {time.time() - received:.0f} s ago"
+    req = urllib.request.Request(
+        DASHBOARD_BOARD_URL, headers={"Content-Type": "application/json"},
+        data=json.dumps({"board": "mmd", "url": BOARD_URL, "ok": ok, "message": message}).encode())
+    try:
+        with _local.open(req, timeout=3) as r:
+            r.read()
+    except OSError:
+        pass                           # dashboard not up yet; the next report will get through
+
+
+def keep_reporting():
+    while True:
+        report_board()
+        time.sleep(REPORT_EVERY_S)
+
+
 def watch_board():
     import socketio                    # same library the living-room analysis uses
     sio = socketio.Client()
 
     @sio.event
     def connect():
+        board["connected"] = True
         log(f"Connected to {BOARD_URL}, waiting for '{SNAPSHOT_EVENT}' events named '{PILL_BOX}' "
             f"(checked every {CHECK_EVERY_S} s)...")
+        report_board()
 
     @sio.event
     def disconnect():
-        log("Disconnected from the board.")
+        board["connected"], board["problem"] = False, "connection lost, reconnecting"
+        log("Disconnected from the board -- reconnecting...")
+        report_board()
 
     sio.on(SNAPSHOT_EVENT, on_snapshot)
     threading.Thread(target=worker, daemon=True).start()
-    sio.connect(BOARD_URL)
+    threading.Thread(target=keep_reporting, daemon=True).start()
+    # Never stop because the board is off or unreachable: keep trying, and say so on the dashboard.
+    # (Once connected, the client reconnects by itself if the connection drops.)
+    while True:
+        try:
+            sio.connect(BOARD_URL, wait_timeout=5)
+            break
+        except Exception as e:
+            log(f"Can't connect to {BOARD_URL}: {str(e) or type(e).__name__} -- retrying in {RETRY_EVERY_S} s")
+            board["problem"] = f"can't connect, retrying every {RETRY_EVERY_S} s"
+            report_board()
+            time.sleep(RETRY_EVERY_S)
     sio.wait()
 
 
